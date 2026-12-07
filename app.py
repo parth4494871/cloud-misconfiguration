@@ -1,149 +1,153 @@
-"""
-app.py — Main Flask application for the Cloud Security Scanner.
-
-Provides routes for:
-  - Dashboard & scan execution
-  - Authentication (Login/Register/Logout via Blueprint)
-  - AWS Credentials connection
-  - PDF report download
-  - Scan history
-"""
-
-from flask import Flask, render_template, request, jsonify, redirect, url_for, send_file, g
 import os
 import json
-
+import time
+from flask import (Flask, render_template, request, jsonify, redirect,
+                   url_for, send_file, g, flash)
 from config import SECRET_KEY, DATABASE, UPLOAD_FOLDER
 from database import init_db, save_scan, get_scan_history, get_scan_by_id
 from auth import auth_bp, login_required
-from aws_connection import set_aws_config, validate_connection, get_aws_config
-from scanners.s3_scanner import scan_s3
-from scanners.iam_scanner import scan_iam
-from scanners.sg_scanner import scan_security_groups
-from scanners.rds_scanner import scan_rds
-from scanners.cloudtrail_scanner import scan_cloudtrail
+from aws_connection import (set_aws_config, validate_connection,
+                            get_aws_config, build_aws_config)
+from scanners.registry import SCANNER_REGISTRY
 from risk_engine import calculate_risk
 from report_generator import generate_pdf_report
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = SECRET_KEY
-app.config['DATABASE'] = DATABASE
-app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
-
+app.config.update(SECRET_KEY=SECRET_KEY, DATABASE=DATABASE, UPLOAD_FOLDER=UPLOAD_FOLDER)
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-
-# Register Authentication Blueprint
 app.register_blueprint(auth_bp, url_prefix='/auth')
-
-# Initialize database tables on startup
 init_db()
+
+
+def can_access_scan(scan):
+    return (g.user['role'] in ('admin', 'auditor') or
+            scan['user_id'] == g.user['id'])
+
+
+def visible_scan_history(limit):
+    owner = None if g.user['role'] in ('admin', 'auditor') else g.user['id']
+    history = get_scan_history(user_id=owner, limit=limit)
+    for scan in history:
+        statuses = json.loads(scan.get('scanner_status') or '{}')
+        scan['coverage'] = ('Not recorded' if not statuses else
+                            'Partial' if any(s['status'] != 'ok' for s in statuses.values()) else 'Complete')
+    return history
 
 
 @app.route('/')
 @login_required
 def dashboard():
-    """Main dashboard page — requires login."""
-    history = get_scan_history(limit=5)
-    current_aws = get_aws_config()
-    return render_template('index.html', history=history, aws_config=current_aws, user=g.user)
+    config = get_aws_config()
+    config.pop('aws_access_key', None)
+    config.pop('aws_secret_key', None)
+    return render_template('index.html', history=visible_scan_history(5),
+                           aws_config=config, user=g.user)
 
 
 @app.route('/connect', methods=['GET', 'POST'])
 @login_required
 def connect_aws():
-    """Set AWS credentials or LocalStack connection."""
+    error = None
     if request.method == 'POST':
-        mode = request.form.get('mode', 'localstack')
-        aws_access_key = request.form.get('aws_access_key', 'test')
-        aws_secret_key = request.form.get('aws_secret_key', 'test')
-        region = request.form.get('region', 'us-east-1')
-        endpoint_url = request.form.get('endpoint_url', 'http://localhost:4566')
-
-        set_aws_config(
-            mode=mode,
-            aws_access_key=aws_access_key,
-            aws_secret_key=aws_secret_key,
-            region=region,
-            endpoint_url=endpoint_url if mode == 'localstack' else None
-        )
-
-        success, message = validate_connection()
-        if success:
-            return redirect(url_for('dashboard'))
-        else:
-            return render_template('connect.html', error=message, aws_config=get_aws_config(), user=g.user)
-
-    return render_template('connect.html', aws_config=get_aws_config(), user=g.user)
+        try:
+            config = build_aws_config(
+                mode=request.form.get('mode', ''),
+                aws_access_key=request.form.get('aws_access_key', ''),
+                aws_secret_key=request.form.get('aws_secret_key', ''),
+                region=request.form.get('region', ''),
+                endpoint_url=request.form.get('endpoint_url', ''))
+            success, message = validate_connection(config)
+            if success:
+                set_aws_config(mode=config.mode, aws_access_key=config.aws_access_key,
+                               aws_secret_key=config.aws_secret_key, region=config.region,
+                               endpoint_url=config.endpoint_url)
+                flash(message, 'success')
+                return redirect(url_for('dashboard'))
+            error = message
+        except ValueError as exc:
+            error = str(exc)
+    public_config = get_aws_config()
+    placeholder = 'test' if public_config['mode'] == 'localstack' else ''
+    public_config['aws_access_key'] = placeholder
+    public_config['aws_secret_key'] = placeholder
+    return render_template('connect.html', error=error, aws_config=public_config, user=g.user)
 
 
 @app.route('/api/scan', methods=['POST'])
 @login_required
 def run_scan():
-    """Triggers scan across S3, IAM, SG, RDS, and CloudTrail."""
+    started = time.perf_counter()
+    config = get_aws_config()
     findings = []
-
-    # Run all 5 scanners
-    findings.extend(scan_s3())
-    findings.extend(scan_iam())
-    findings.extend(scan_security_groups())
-    findings.extend(scan_rds())
-    findings.extend(scan_cloudtrail())
-
-    # Calculate risk score & grade
+    scanner_status = {}
+    for scanner_class in SCANNER_REGISTRY:
+        name = scanner_class.name
+        try:
+            result = scanner_class().run()
+            status = result['status']
+            if status not in ('ok', 'skipped', 'error'):
+                raise ValueError('Unexpected scanner status')
+            items = result['findings']
+            scanner_status[name] = {
+                'status': status, 'message': result['message'],
+                'errors': result['errors'], 'findings_count': len(items)
+            }
+            findings.extend(items)
+        except Exception:
+            app.logger.warning('Scanner failed: %s', name)
+            scanner_status[name] = {
+                'status': 'error', 'message': 'Scanner execution failed.',
+                'errors': ['ScannerExecutionError'], 'findings_count': 0
+            }
+    elapsed = int((time.perf_counter() - started) * 1000)
+    any_ok = any(s['status'] == 'ok' for s in scanner_status.values())
+    partial = not scanner_status or any(s['status'] != 'ok' for s in scanner_status.values())
+    data = {'scanner_status': scanner_status, 'partial_scan': partial,
+            'region': config['region'], 'scan_duration_ms': elapsed}
+    if not any_ok and not findings:
+        data['error'] = 'No scanner completed successfully. No score was generated.'
+        return jsonify(data), 503
     score, grade = calculate_risk(findings)
-
-    # Save to database
-    scan_id = save_scan(score, grade, findings, user_id=g.user['id'])
-
-    return jsonify({
-        'scan_id': scan_id,
-        'score': score,
-        'grade': grade,
-        'findings': findings
-    })
+    scan_id = save_scan(score, grade, findings, user_id=g.user['id'],
+                        aws_endpoint=config['endpoint_url'], scanner_status=scanner_status,
+                        region=config['region'], scan_duration_ms=elapsed)
+    data.update(scan_id=scan_id, score=score, grade=grade, findings=findings)
+    return jsonify(data)
 
 
 @app.route('/scan/<int:scan_id>')
 @login_required
 def view_scan(scan_id):
-    """View details of a previous scan."""
     scan = get_scan_by_id(scan_id)
     if not scan:
-        return "Scan not found", 440
-    return render_template('scan_detail.html', scan=scan, user=g.user)
+        return 'Scan not found', 404
+    if not can_access_scan(scan):
+        return 'Access denied', 403
+    return render_template('scan_detail.html', scan=scan,
+                           findings=json.loads(scan['findings_json']),
+                           scanner_status=json.loads(scan.get('scanner_status') or '{}'), user=g.user)
 
 
 @app.route('/history')
 @login_required
 def scan_history():
-    """View all historical scans."""
-    history = get_scan_history(limit=50)
-    return render_template('history.html', history=history, user=g.user)
+    return render_template('history.html', history=visible_scan_history(50), user=g.user)
 
 
 @app.route('/report/<int:scan_id>')
 @login_required
 def download_report(scan_id):
-    """Download PDF report for a given scan."""
     scan = get_scan_by_id(scan_id)
     if not scan:
-        return "Scan not found", 404
-
-    scan_data = {
-        'score': scan['score'],
-        'grade': scan['grade'],
-        'findings': json.loads(scan['findings_json']),
-        'timestamp': scan['created_at']
-    }
-
-    pdf_buffer = generate_pdf_report(scan_data)
-
-    return send_file(
-        pdf_buffer,
-        mimetype='application/pdf',
-        as_attachment=True,
-        download_name=f'cloud_security_report_scan_{scan_id}.pdf'
-    )
+        return 'Scan not found', 404
+    if not can_access_scan(scan):
+        return 'Access denied', 403
+    data = {'score': scan['score'], 'grade': scan['grade'],
+            'findings': json.loads(scan['findings_json']), 'timestamp': scan['created_at'],
+            'scanner_status': json.loads(scan.get('scanner_status') or '{}'),
+            'region': scan.get('region'), 'scan_duration_ms': scan.get('scan_duration_ms')}
+    return send_file(generate_pdf_report(data), mimetype='application/pdf',
+                     as_attachment=True, download_name=f'cloud_security_report_scan_{scan_id}.pdf')
 
 
 if __name__ == '__main__':

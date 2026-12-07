@@ -1,73 +1,170 @@
-"""
-aws_connection.py — AWS/LocalStack connection management.
 
-This module:
-  1. Stores the AWS connection settings (endpoint, keys, region)
-  2. Validates the connection by calling list_buckets()
-  3. Creates boto3 clients for each AWS service the scanners need
-"""
+from dataclasses import dataclass, asdict
+from typing import Optional
+from urllib.parse import urlsplit
+from threading import Lock
+import re
 
 import boto3
-from botocore.exceptions import ClientError, EndpointConnectionError, NoCredentialsError
+from botocore.config import Config
+from botocore.exceptions import (
+    ClientError,
+    EndpointConnectionError,
+    NoCredentialsError,
+    BotoCoreError
+)
+from flask import g, has_app_context
 
 
-# Global variable to store the current AWS connection settings.
-# Set when the user submits the connection form.
-_aws_config = {
-    'endpoint_url': 'http://localhost:4566',   # LocalStack default
-    'aws_access_key_id': 'test',               # LocalStack default
-    'aws_secret_access_key': 'test',           # LocalStack default
-    'region_name': 'us-east-1'
-}
+@dataclass(frozen=True)
+class AWSConfig:
+    mode: str = "localstack"
+    aws_access_key: str = "test"
+    aws_secret_key: str = "test"
+    region: str = "us-east-1"
+    endpoint_url: Optional[str] = "http://localhost:4566"
 
 
-def set_aws_config(endpoint_url, access_key, secret_key, region):
-    """
-    Save the AWS connection settings entered by the user.
-    Called when the user submits the connection form.
-    """
-    global _aws_config
-    _aws_config = {
-        'endpoint_url': endpoint_url.rstrip('/'),
-        'aws_access_key_id': access_key,
-        'aws_secret_access_key': secret_key,
-        'region_name': region
-    }
+_user_configs = {}
+_config_lock = Lock()
 
 
-def get_aws_config():
-    """Return the current AWS connection settings."""
-    return _aws_config.copy()
+def _user_id():
+    if has_app_context():
+        user = getattr(g, "user", None)
+        if user:
+            return user["id"]
+    return None
 
 
-def get_boto3_client(service_name):
-    """
-    Create a boto3 client for the given AWS service (e.g. 's3', 'iam', 'ec2').
-    Uses the connection settings from set_aws_config().
-    """
-    return boto3.client(
-        service_name,
-        endpoint_url=_aws_config['endpoint_url'],
-        aws_access_key_id=_aws_config['aws_access_key_id'],
-        aws_secret_access_key=_aws_config['aws_secret_access_key'],
-        region_name=_aws_config['region_name']
+def build_aws_config(
+    mode, aws_access_key, aws_secret_key,
+    region, endpoint_url
+):
+    mode = mode.strip().lower()
+    aws_access_key = aws_access_key.strip()
+    aws_secret_key = aws_secret_key.strip()
+    region = region.strip()
+
+    if mode not in ("localstack", "aws"):
+        raise ValueError("Invalid connection mode.")
+
+    if not re.fullmatch(
+        r"[a-z]{2}(?:-[a-z]+)+-\d+", region
+    ):
+        raise ValueError("Enter a valid AWS region.")
+
+    if mode == "localstack":
+        endpoint_url = (
+            endpoint_url or "http://localhost:4566"
+        ).strip().rstrip("/")
+
+        endpoint = urlsplit(endpoint_url)
+
+        if (
+            endpoint.scheme != "http"
+            or endpoint.netloc not in (
+                "localhost:4566",
+                "127.0.0.1:4566"
+            )
+            or endpoint.path
+            or endpoint.query
+            or endpoint.fragment
+        ):
+            raise ValueError(
+                "Use the local endpoint on port 4566."
+            )
+
+        aws_access_key = aws_access_key or "test"
+        aws_secret_key = aws_secret_key or "test"
+
+    else:
+        if not aws_access_key or not aws_secret_key:
+            raise ValueError("AWS credentials are required.")
+
+        endpoint_url = None
+
+    return AWSConfig(
+        mode=mode,
+        aws_access_key=aws_access_key,
+        aws_secret_key=aws_secret_key,
+        region=region,
+        endpoint_url=endpoint_url
     )
 
 
-def validate_connection():
-    """
-    Test the AWS connection by calling S3's list_buckets().
-    Returns (True, "Connected successfully") or (False, "error message").
-    """
+def set_aws_config(
+    mode, aws_access_key, aws_secret_key,
+    region, endpoint_url
+):
+    config = build_aws_config(
+        mode, aws_access_key, aws_secret_key,
+        region, endpoint_url
+    )
+
+    user_id = _user_id()
+
+    if user_id is None:
+        raise RuntimeError("Login required.")
+
+    with _config_lock:
+        _user_configs[user_id] = config
+
+
+def get_aws_config():
+    with _config_lock:
+        config = _user_configs.get(
+            _user_id(), AWSConfig()
+        )
+
+    return asdict(config)
+
+
+def clear_aws_config(user_id):
+    with _config_lock:
+        _user_configs.pop(user_id, None)
+
+
+def get_boto3_client(service_name, config=None):
+    if config is None:
+        config = AWSConfig(**get_aws_config())
+
+    return boto3.client(
+        service_name,
+        endpoint_url=config.endpoint_url,
+        aws_access_key_id=config.aws_access_key,
+        aws_secret_access_key=config.aws_secret_key,
+        region_name=config.region,
+        config=Config(
+            connect_timeout=5,
+            read_timeout=10,
+            retries={"max_attempts": 1}
+        )
+    )
+
+
+def validate_connection(config=None):
     try:
-        s3 = get_boto3_client('s3')
+        s3 = get_boto3_client("s3", config)
         s3.list_buckets()
-        return True, "Connected successfully to AWS/LocalStack!"
+
+        return True, "Connection successful!"
+
     except EndpointConnectionError:
-        return False, "Cannot reach the endpoint. Is LocalStack running?"
+        return False, "Cannot reach LocalStack or AWS."
+
     except NoCredentialsError:
-        return False, "Invalid credentials. Check your access key and secret key."
-    except ClientError as e:
-        return False, f"AWS error: {e.response['Error']['Message']}"
-    except Exception as e:
-        return False, f"Connection failed: {str(e)}"
+        return False, "AWS credentials are missing."
+
+    except ClientError as error:
+        code = error.response.get(
+            "Error", {}
+        ).get("Code", "Unknown")
+
+        return False, f"AWS rejected the request: {code}"
+
+    except BotoCoreError:
+        return False, "AWS connection failed."
+
+    except Exception:
+        return False, "Unexpected connection error."

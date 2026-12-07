@@ -1,56 +1,91 @@
+"""Demo resources for localhost LocalStack ONLY. Never use real AWS."""
+import json
 import boto3
+from botocore.config import Config
 from botocore.exceptions import ClientError
 
-# THIS BLOCK IS CRITICAL - IT TELLS PYTHON TO USE LOCALSTACK
-ENDPOINT = "http://localhost:4566"
-CREDS = {
-    "endpoint_url": ENDPOINT,
-    "aws_access_key_id": "test",
-    "aws_secret_access_key": "test",
-    "region_name": "us-east-1"
-}
+CREDS = dict(endpoint_url='http://localhost:4566', aws_access_key_id='test',
+             aws_secret_access_key='test', region_name='us-east-1',
+             config=Config(connect_timeout=5, read_timeout=15, retries={'max_attempts': 1}))
+
+
+def code(error):
+    return error.response.get('Error', {}).get('Code', 'Unknown')
+
 
 def seed_s3():
-    print("Seeding S3...")
-    # Notice the **CREDS here, it tells boto3 to use LocalStack
-    s3 = boto3.client('s3', **CREDS)
-    bucket_name = "demo-public-bucket"
-    try:
-        s3.create_bucket(Bucket=bucket_name)
-        s3.delete_public_access_block(Bucket=bucket_name)
-        policy = '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::demo-public-bucket/*"}]}'
-        s3.put_bucket_policy(Bucket=bucket_name, Policy=policy)
-        print(f"✅ Created public S3 bucket: {bucket_name}")
-    except ClientError as e:
-        print(f"⚠️ S3 Error: {e}")
+    client = boto3.client('s3', **CREDS)
+    name = 'demo-public-bucket'
+    existing = {b['Name'] for b in client.list_buckets().get('Buckets', [])}
+    if name not in existing:
+        client.create_bucket(Bucket=name)
+        print('S3 bucket created')
+    else:
+        print('S3 bucket reused')
+    client.delete_public_access_block(Bucket=name)
+    client.put_bucket_policy(Bucket=name, Policy=json.dumps({
+        'Version': '2012-10-17', 'Statement': [{'Effect': 'Allow', 'Principal': '*',
+        'Action': 's3:GetObject', 'Resource': f'arn:aws:s3:::{name}/*'}]}))
+    print('S3 demo configuration ready')
+
 
 def seed_iam():
-    print("Seeding IAM...")
-    iam = boto3.client('iam', **CREDS)
-    user_name = "admin-user"
+    client = boto3.client('iam', **CREDS)
+    name = 'admin-user'
     try:
-        iam.create_user(UserName=user_name)
-        iam.attach_user_policy(UserName=user_name, PolicyArn='arn:aws:iam::aws:policy/AdministratorAccess')
-        print(f"✅ Created IAM user with Admin access: {user_name}")
-    except ClientError as e:
-        print(f"⚠️ IAM Error: {e}")
+        client.get_user(UserName=name)
+        print('IAM user reused')
+    except ClientError as error:
+        if code(error) != 'NoSuchEntity':
+            raise
+        client.create_user(UserName=name)
+        print('IAM user created')
+    client.attach_user_policy(UserName=name, PolicyArn='arn:aws:iam::aws:policy/AdministratorAccess')
+    print('IAM demo configuration ready')
+
 
 def seed_ec2():
-    print("Seeding Security Group...")
-    ec2 = boto3.client('ec2', **CREDS)
+    client = boto3.client('ec2', **CREDS)
+    name = 'open-ssh-sg'
+    vpcs = client.describe_vpcs(Filters=[{'Name': 'isDefault', 'Values': ['true']}]).get('Vpcs', [])
+    if not vpcs:
+        raise RuntimeError('Default demo VPC not found')
+    vpc = vpcs[0]['VpcId']
+    groups = client.describe_security_groups(Filters=[{'Name': 'group-name', 'Values': [name]},
+            {'Name': 'vpc-id', 'Values': [vpc]}]).get('SecurityGroups', [])
+    if groups:
+        group_id = groups[0]['GroupId']
+        print('Security group reused')
+    else:
+        group_id = client.create_security_group(GroupName=name, Description='LocalStack demo SSH', VpcId=vpc)['GroupId']
+        print('Security group created')
     try:
-        sg = ec2.create_security_group(GroupName="open-ssh-sg", Description="Misconfigured SSH access")
-        ec2.authorize_security_group_ingress(
-            GroupId=sg['GroupId'],
-            IpPermissions=[{'IpProtocol': 'tcp', 'FromPort': 22, 'ToPort': 22, 'IpRanges': [{'CidrIp': '0.0.0.0/0'}]}]
-        )
-        print(f"✅ Created open SSH Security Group: {sg['GroupId']}")
-    except ClientError as e:
-        print(f"⚠️ Security Group Error: {e}")
+        client.authorize_security_group_ingress(GroupId=group_id, IpPermissions=[{
+            'IpProtocol': 'tcp', 'FromPort': 22, 'ToPort': 22, 'IpRanges': [{'CidrIp': '0.0.0.0/0'}]}])
+    except ClientError as error:
+        if code(error) != 'InvalidPermission.Duplicate':
+            raise
+        print('Demo ingress rule already exists')
+    print('Security group demo configuration ready')
 
-if __name__ == "__main__":
-    print("🚀 Starting LocalStack seeding...")
-    seed_s3()
-    seed_iam()
-    seed_ec2()
-    print("🎉 Seeding complete!")
+
+def main():
+    failed = []
+    for fn in (seed_s3, seed_iam, seed_ec2):
+        try:
+            fn()
+        except ClientError as error:
+            print(fn.__name__, 'failed:', code(error))
+            failed.append(fn.__name__)
+        except Exception as error:
+            print(fn.__name__, 'failed:', type(error).__name__, str(error))
+            failed.append(fn.__name__)
+    if failed:
+        print('Failed:', ', '.join(failed))
+        return 1
+    print('LocalStack seeding complete!')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
