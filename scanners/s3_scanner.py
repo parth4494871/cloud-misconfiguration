@@ -164,9 +164,132 @@ class S3Scanner(BaseScanner):
                         )
                     })
 
+                # CHECK 7: MFA delete (only meaningful when versioned)
+
+                elif versioning.get("MFADelete") != "Enabled":
+
+                    self.add_finding(
+                        "S3-007", bucket_name,
+                        impact=(
+                            "Versions can be permanently deleted "
+                            "without a second factor."
+                        )
+                    )
+
             except Exception as error:
 
                 self.record_error(error)
+
+
+            # CHECK 4: Default encryption
+
+            try:
+
+                s3.get_bucket_encryption(Bucket=bucket_name)
+
+            except ClientError as error:
+
+                if _code(error) == (
+                    "ServerSideEncryptionConfigurationNotFoundError"
+                ):
+
+                    self.add_finding(
+                        "S3-004", bucket_name,
+                        impact=(
+                            "New objects are not encrypted "
+                            "at rest by default."
+                        )
+                    )
+
+                else:
+
+                    self.record_error(error)
+
+            except Exception as error:
+
+                self.record_error(error)
+
+
+            # CHECK 5: Block Public Access
+
+            try:
+
+                block = s3.get_public_access_block(
+                    Bucket=bucket_name
+                ).get("PublicAccessBlockConfiguration", {})
+
+                disabled = [
+                    key for key in BLOCK_PUBLIC_ACCESS_KEYS
+                    if not block.get(key, False)
+                ]
+
+            except ClientError as error:
+
+                if _code(error) == (
+                    "NoSuchPublicAccessBlockConfiguration"
+                ):
+
+                    disabled = list(BLOCK_PUBLIC_ACCESS_KEYS)
+
+                else:
+
+                    disabled = []
+                    self.record_error(error)
+
+            except Exception as error:
+
+                disabled = []
+                self.record_error(error)
+
+            if disabled:
+
+                self.add_finding(
+                    "S3-005", bucket_name,
+                    issue=(
+                        "Block Public Access not fully enabled "
+                        f"(off: {', '.join(disabled)})"
+                    ),
+                    impact=(
+                        "A future ACL or policy change could "
+                        "make the bucket public."
+                    )
+                )
+
+
+            # CHECK 6: Server access logging
+
+            try:
+
+                logging = s3.get_bucket_logging(
+                    Bucket=bucket_name
+                )
+
+                if "LoggingEnabled" not in logging:
+
+                    self.add_finding(
+                        "S3-006", bucket_name,
+                        impact=(
+                            "Requests to the bucket cannot be "
+                            "audited after an incident."
+                        )
+                    )
+
+            except Exception as error:
+
+                self.record_error(error)
+
+
+BLOCK_PUBLIC_ACCESS_KEYS = (
+    "BlockPublicAcls",
+    "IgnorePublicAcls",
+    "BlockPublicPolicy",
+    "RestrictPublicBuckets",
+)
+
+
+def _code(error):
+
+    return error.response.get("Error", {}).get("Code", "")
 
 
 # Compatibility with existing app.py

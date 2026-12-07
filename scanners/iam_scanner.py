@@ -1,5 +1,9 @@
 
+import json
 from datetime import datetime, timezone
+from urllib.parse import unquote
+
+from botocore.exceptions import ClientError
 
 from aws_connection import get_boto3_client
 from scanners.base import BaseScanner
@@ -13,6 +17,10 @@ class IAMScanner(BaseScanner):
     def scan(self):
 
         iam = get_boto3_client("iam")
+
+        self.check_password_policy(iam)
+        self.check_root_account(iam)
+        self.check_inline_policies(iam)
 
         users = iam.list_users().get(
             "Users", []
@@ -155,6 +163,283 @@ class IAMScanner(BaseScanner):
             except Exception as error:
 
                 self.record_error(error)
+
+
+            # CHECK 8: Unused credentials (45+ days, CIS 1.12)
+
+            try:
+
+                self.check_unused_credentials(iam, user)
+
+            except Exception as error:
+
+                self.record_error(error)
+
+
+    # CHECK 4 / 5: Password policy
+
+    def check_password_policy(self, iam):
+
+        try:
+
+            policy = iam.get_account_password_policy()[
+                "PasswordPolicy"
+            ]
+
+        except ClientError as error:
+
+            if _code(error) == "NoSuchEntity":
+
+                self.add_finding(
+                    "IAM-004", "Account password policy",
+                    impact=(
+                        "Users can set short, guessable "
+                        "or reused passwords."
+                    )
+                )
+
+            else:
+
+                self.record_error(error)
+
+            return
+
+        except Exception as error:
+
+            self.record_error(error)
+            return
+
+        problems = []
+
+        length = policy.get("MinimumPasswordLength", 0)
+
+        if length < MIN_PASSWORD_LENGTH:
+
+            problems.append(f"min length {length} < {MIN_PASSWORD_LENGTH}")
+
+        reuse = policy.get("PasswordReusePrevention", 0)
+
+        if reuse < PASSWORD_REUSE_PREVENTION:
+
+            problems.append(
+                f"reuse prevention {reuse} < {PASSWORD_REUSE_PREVENTION}"
+            )
+
+        for key, label in (
+            ("RequireUppercaseCharacters", "uppercase"),
+            ("RequireLowercaseCharacters", "lowercase"),
+            ("RequireNumbers", "numbers"),
+            ("RequireSymbols", "symbols"),
+        ):
+
+            if not policy.get(key, False):
+
+                problems.append(f"{label} not required")
+
+        if problems:
+
+            self.add_finding(
+                "IAM-005", "Account password policy",
+                issue="Password policy is weak: " + "; ".join(problems),
+                impact="Passwords are easier to guess or brute force."
+            )
+
+
+    # CHECK 6 / 7: Root account keys and MFA
+
+    def check_root_account(self, iam):
+
+        try:
+
+            summary = iam.get_account_summary()["SummaryMap"]
+
+        except Exception as error:
+
+            self.record_error(error)
+            return
+
+        if summary.get("AccountAccessKeysPresent", 0):
+
+            self.add_finding(
+                "IAM-006", "root",
+                impact=(
+                    "A leaked root key gives unrestricted, "
+                    "unrevocable control of the account."
+                )
+            )
+
+        if not summary.get("AccountMFAEnabled", 0):
+
+            self.add_finding(
+                "IAM-007", "root",
+                impact=(
+                    "The most privileged identity is protected "
+                    "by a password only."
+                )
+            )
+
+
+    # CHECK 8: Unused credentials
+
+    def check_unused_credentials(self, iam, user):
+
+        username = user["UserName"]
+        now = datetime.now(timezone.utc)
+
+        def days_since(moment):
+
+            if moment.tzinfo is None:
+
+                moment = moment.replace(tzinfo=timezone.utc)
+
+            return (now - moment).days
+
+        stale = []
+
+        # Console password
+
+        password_used = user.get("PasswordLastUsed")
+
+        if password_used and days_since(password_used) >= UNUSED_DAYS:
+
+            stale.append(
+                f"password unused {days_since(password_used)} days"
+            )
+
+        # Active access keys
+
+        keys = iam.list_access_keys(UserName=username).get(
+            "AccessKeyMetadata", []
+        )
+
+        for key in keys:
+
+            if key.get("Status") != "Active":
+
+                continue
+
+            last = iam.get_access_key_last_used(
+                AccessKeyId=key["AccessKeyId"]
+            ).get("AccessKeyLastUsed", {}).get("LastUsedDate")
+
+            reference = last or key.get("CreateDate")
+
+            if reference and days_since(reference) >= UNUSED_DAYS:
+
+                state = "unused" if last else "never used"
+
+                stale.append(
+                    f"key {key['AccessKeyId']} {state} "
+                    f"{days_since(reference)} days"
+                )
+
+        if stale:
+
+            self.add_finding(
+                "IAM-008", username,
+                issue="Credentials unused for 45+ days: " + "; ".join(stale),
+                impact=(
+                    "Forgotten credentials can be abused "
+                    "without anyone noticing."
+                )
+            )
+
+
+    # CHECK 9: Inline policies with *:* (users, groups, roles)
+
+    def check_inline_policies(self, iam):
+
+        entities = (
+            ("user", "list_users", "Users", "UserName",
+             "list_user_policies", "get_user_policy"),
+            ("group", "list_groups", "Groups", "GroupName",
+             "list_group_policies", "get_group_policy"),
+            ("role", "list_roles", "Roles", "RoleName",
+             "list_role_policies", "get_role_policy"),
+        )
+
+        for kind, lister, key, name_key, list_pol, get_pol in entities:
+
+            try:
+
+                items = getattr(iam, lister)().get(key, [])
+
+            except Exception as error:
+
+                self.record_error(error)
+                continue
+
+            for item in items:
+
+                name = item[name_key]
+
+                try:
+
+                    policy_names = getattr(iam, list_pol)(
+                        **{name_key: name}
+                    ).get("PolicyNames", [])
+
+                    for policy_name in policy_names:
+
+                        document = getattr(iam, get_pol)(
+                            **{name_key: name, "PolicyName": policy_name}
+                        )["PolicyDocument"]
+
+                        if has_full_wildcard(document):
+
+                            self.add_finding(
+                                "IAM-009",
+                                f"{kind}/{name} (policy: {policy_name})",
+                                impact=(
+                                    "The identity can perform every "
+                                    "action on every resource."
+                                )
+                            )
+
+                except Exception as error:
+
+                    self.record_error(error)
+
+
+MIN_PASSWORD_LENGTH = 14
+PASSWORD_REUSE_PREVENTION = 24
+UNUSED_DAYS = 45
+
+
+def _code(error):
+
+    return error.response.get("Error", {}).get("Code", "")
+
+
+def _as_list(value):
+
+    return value if isinstance(value, list) else [value]
+
+
+def has_full_wildcard(document):
+    """True if any Allow statement grants Action '*' on Resource '*'."""
+
+    if isinstance(document, str):
+
+        document = json.loads(unquote(document))
+
+    for statement in _as_list(document.get("Statement", [])):
+
+        if statement.get("Effect") != "Allow":
+
+            continue
+
+        actions = _as_list(statement.get("Action", []))
+        resources = _as_list(statement.get("Resource", []))
+
+        if (
+            any(a in ("*", "*:*") for a in actions)
+            and "*" in resources
+        ):
+
+            return True
+
+    return False
 
 
 # Compatibility with existing app.py

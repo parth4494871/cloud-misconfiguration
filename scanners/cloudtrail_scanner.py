@@ -138,6 +138,32 @@ class CloudTrailScanner(BaseScanner):
                 })
 
 
+            # CHECK 5: KMS encryption
+
+            if not trail.get("KmsKeyId"):
+
+                self.add_finding(
+                    "CT-005", trail_name,
+                    impact=(
+                        "Log files rely only on default S3 "
+                        "encryption, without key-level access control."
+                    )
+                )
+
+
+            # CHECK 6: CloudWatch Logs integration
+
+            if not trail.get("CloudWatchLogsLogGroupArn"):
+
+                self.add_finding(
+                    "CT-006", trail_name,
+                    impact=(
+                        "No real-time metric filters or alarms "
+                        "can be built on account activity."
+                    )
+                )
+
+
 # Compatibility with existing app.py
 
 def scan_cloudtrail():

@@ -7,6 +7,7 @@ import json
 
 from botocore.exceptions import ClientError
 from aws_connection import get_aws_config
+from scanners.rules import get_rule, cis_for
 
 
 # Common finding structure
@@ -23,6 +24,8 @@ class Finding:
     remediation: str
     region: str
     detected_at: str
+    # Phase 2 (additive): CIS AWS Foundations v1.5.0 control ID(s), "" if none.
+    cis_control: str = ""
 
 
 # Exception for unavailable services
@@ -50,6 +53,21 @@ class BaseScanner(ABC):
     @abstractmethod
     def scan(self):
         pass
+
+
+    def add_finding(self, rule_id, resource, issue=None,
+                    impact="", remediation=None):
+        """Phase 2 helper: append a finding using catalogue defaults."""
+        rule = get_rule(rule_id)
+        self.findings.append({
+            "id": rule_id,
+            "severity": rule["severity"],
+            "service": rule["service"],
+            "issue": issue or rule["title"],
+            "resource": resource,
+            "impact": impact,
+            "remediation": remediation or rule["remediation"],
+        })
 
 
     def record_error(self, error):
@@ -152,7 +170,11 @@ class BaseScanner(ABC):
 
                     detected_at=datetime.now(
                         timezone.utc
-                    ).isoformat()
+                    ).isoformat(),
+
+                    cis_control=item.get(
+                        "cis_control", cis_for(item["id"])
+                    )
                 )
 
                 output.append(asdict(finding))

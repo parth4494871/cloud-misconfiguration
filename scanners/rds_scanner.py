@@ -104,6 +104,47 @@ class RDSScanner(BaseScanner):
                 })
 
 
+            # CHECK 4: Multi-AZ
+
+            if not database.get("MultiAZ", False):
+
+                self.add_finding(
+                    "RDS-004", db_id,
+                    impact=(
+                        "An Availability Zone outage takes "
+                        "the database offline."
+                    )
+                )
+
+
+            # CHECK 5: Auto minor version upgrade
+
+            if not database.get(
+                "AutoMinorVersionUpgrade", False
+            ):
+
+                self.add_finding(
+                    "RDS-005", db_id,
+                    impact=(
+                        "Security patches in minor engine "
+                        "versions are not applied."
+                    )
+                )
+
+
+            # CHECK 6: Deletion protection
+
+            if not database.get("DeletionProtection", False):
+
+                self.add_finding(
+                    "RDS-006", db_id,
+                    impact=(
+                        "The database can be deleted by "
+                        "a single API call or mistake."
+                    )
+                )
+
+
 # Compatibility with existing app.py
 
 def scan_rds():

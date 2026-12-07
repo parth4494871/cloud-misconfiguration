@@ -9,7 +9,7 @@ from auth import auth_bp, login_required
 from aws_connection import (set_aws_config, validate_connection,
                             get_aws_config, build_aws_config)
 from scanners.registry import SCANNER_REGISTRY
-from risk_engine import calculate_risk
+from risk_engine import calculate_risk, get_service_breakdown, get_top_risks
 from report_generator import generate_pdf_report
 
 app = Flask(__name__)
@@ -111,7 +111,9 @@ def run_scan():
     scan_id = save_scan(score, grade, findings, user_id=g.user['id'],
                         aws_endpoint=config['endpoint_url'], scanner_status=scanner_status,
                         region=config['region'], scan_duration_ms=elapsed)
-    data.update(scan_id=scan_id, score=score, grade=grade, findings=findings)
+    data.update(scan_id=scan_id, score=score, grade=grade, findings=findings,
+                service_breakdown=get_service_breakdown(findings),
+                top_risks=get_top_risks(findings, 5))
     return jsonify(data)
 
 

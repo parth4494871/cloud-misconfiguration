@@ -1,0 +1,123 @@
+
+from aws_connection import get_boto3_client
+from scanners.base import BaseScanner
+
+
+class EBSScanner(BaseScanner):
+
+    name = "EBS"
+    aws_service = "ec2"
+
+    def scan(self):
+
+        ec2 = get_boto3_client("ec2")
+
+
+        # CHECK 4: Account-level encryption by default
+
+        try:
+
+            enabled = ec2.get_ebs_encryption_by_default().get(
+                "EbsEncryptionByDefault", False
+            )
+
+            if not enabled:
+
+                self.add_finding(
+                    "EBS-004", f"Region {self.region}",
+                    impact=(
+                        "New volumes are created unencrypted "
+                        "unless each launch opts in."
+                    )
+                )
+
+        except Exception as error:
+
+            self.record_error(error)
+
+
+        # CHECK 1: Unencrypted volumes
+
+        try:
+
+            for page in ec2.get_paginator("describe_volumes").paginate():
+
+                for volume in page.get("Volumes", []):
+
+                    if not volume.get("Encrypted", False):
+
+                        self.add_finding(
+                            "EBS-001", _label(volume, "VolumeId"),
+                            impact=(
+                                "Data at rest and its snapshots "
+                                "are not encrypted."
+                            )
+                        )
+
+        except Exception as error:
+
+            self.record_error(error)
+
+
+        # CHECK 2 / 3: Snapshots owned by this account
+
+        try:
+
+            paginator = ec2.get_paginator("describe_snapshots")
+
+            for page in paginator.paginate(OwnerIds=["self"]):
+
+                for snapshot in page.get("Snapshots", []):
+
+                    self.check_snapshot(ec2, snapshot)
+
+        except Exception as error:
+
+            self.record_error(error)
+
+
+    def check_snapshot(self, ec2, snapshot):
+
+        snapshot_id = snapshot["SnapshotId"]
+        resource = _label(snapshot, "SnapshotId")
+
+        if not snapshot.get("Encrypted", False):
+
+            self.add_finding(
+                "EBS-003", resource,
+                impact=(
+                    "Volumes restored from this snapshot "
+                    "start unencrypted."
+                )
+            )
+
+        try:
+
+            permissions = ec2.describe_snapshot_attribute(
+                SnapshotId=snapshot_id,
+                Attribute="createVolumePermission"
+            ).get("CreateVolumePermissions", [])
+
+            if any(p.get("Group") == "all" for p in permissions):
+
+                self.add_finding(
+                    "EBS-002", resource,
+                    impact=(
+                        "Any AWS account can copy this snapshot "
+                        "and read the disk contents."
+                    )
+                )
+
+        except Exception as error:
+
+            self.record_error(error)
+
+
+def _label(item, id_key):
+
+    name = next(
+        (t["Value"] for t in item.get("Tags", []) if t.get("Key") == "Name"),
+        None
+    )
+
+    return f"{name} ({item[id_key]})" if name else item[id_key]
