@@ -12,11 +12,12 @@ HOW IT WORKS:
   4. Protected routes check the token to see who's logged in
 """
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash, make_response, g
+from flask import Blueprint, render_template, request, redirect, url_for, flash, make_response, g, session
 from functools import wraps
 import bcrypt
 import jwt
 import datetime
+import secrets
 from config import SECRET_KEY, JWT_EXPIRATION
 from database import create_user, get_user_by_email, get_user_by_id
 
@@ -70,9 +71,24 @@ def login_required(f):
         request.user_id = user['id']
         request.user_role = user['role']
 
+        # Ensure CSRF token exists for the session
+        if 'csrf_token' not in session:
+            session['csrf_token'] = secrets.token_hex(32)
+        g.csrf_token = session['csrf_token']
+
         return f(*args, **kwargs)
 
     return decorated
+
+
+def csrf_protect():
+    """Simple CSRF protection check for POST requests."""
+    if request.method == "POST":
+        token = request.form.get('csrf_token')
+        if not token or token != session.get('csrf_token'):
+            flash('Security validation failed (CSRF). Please try again.', 'danger')
+            return redirect(request.referrer or url_for('dashboard'))
+    return None
 
 
 def role_required(*roles):
@@ -87,9 +103,41 @@ def role_required(*roles):
     return decorator
 
 
+def can_access_scan(user, scan):
+    """
+    Check if a user has permission to view a specific scan.
+    - Owners can see their own scans.
+    - Admins and Auditors can see all scans.
+    """
+    if not user or not scan:
+        return False
+    if user['role'] in ('admin', 'auditor'):
+        return True
+    return scan['user_id'] == user['id']
+
+
+def get_visible_scans(user, limit=50):
+    """
+    Return scans the user is allowed to see.
+    - Admins/Auditors see all scans.
+    - Regular users see only their own.
+    """
+    from database import get_scan_history
+    if user['role'] in ('admin', 'auditor'):
+        return get_scan_history(limit=limit)
+    return get_scan_history(user_id=user['id'], limit=limit)
+
+
 @auth_bp.route('/register', methods=['GET', 'POST'])
 def register():
+    if 'csrf_token' not in session:
+        session['csrf_token'] = secrets.token_hex(32)
+    g.csrf_token = session['csrf_token']
+
     if request.method == 'POST':
+        check = csrf_protect()
+        if check: return check
+
         username = request.form.get('username', '').strip()
         email = request.form.get('email', '').strip()
         password = request.form.get('password', '')
@@ -121,7 +169,14 @@ def register():
 
 @auth_bp.route('/login', methods=['GET', 'POST'])
 def login():
+    if 'csrf_token' not in session:
+        session['csrf_token'] = secrets.token_hex(32)
+    g.csrf_token = session['csrf_token']
+
     if request.method == 'POST':
+        check = csrf_protect()
+        if check: return check
+
         email = request.form.get('email', '').strip()
         password = request.form.get('password', '')
 

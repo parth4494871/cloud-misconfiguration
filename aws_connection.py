@@ -2,7 +2,7 @@
 aws_connection.py — AWS/LocalStack connection management.
 
 This module:
-  1. Stores the AWS connection settings (endpoint, keys, region)
+  1. Stores the AWS connection settings (endpoint, keys, region, mode)
   2. Validates the connection by calling list_buckets()
   3. Creates boto3 clients for each AWS service the scanners need
 """
@@ -12,26 +12,31 @@ from botocore.exceptions import ClientError, EndpointConnectionError, NoCredenti
 
 
 # Global variable to store the current AWS connection settings.
-# Set when the user submits the connection form.
 _aws_config = {
+    'mode': 'localstack',
     'endpoint_url': 'http://localhost:4566',   # LocalStack default
-    'aws_access_key_id': 'test',               # LocalStack default
-    'aws_secret_access_key': 'test',           # LocalStack default
-    'region_name': 'us-east-1'
+    'aws_access_key': 'test',                  # LocalStack default
+    'aws_secret_key': 'test',                  # LocalStack default
+    'region': 'us-east-1'
 }
 
 
-def set_aws_config(endpoint_url, access_key, secret_key, region):
+def set_aws_config(mode='localstack', aws_access_key='test', aws_secret_key='test', region='us-east-1', endpoint_url='http://localhost:4566'):
     """
     Save the AWS connection settings entered by the user.
-    Called when the user submits the connection form.
     """
     global _aws_config
+
+    clean_endpoint = endpoint_url.rstrip('/') if endpoint_url else None
+    if mode == 'aws':
+        clean_endpoint = None
+
     _aws_config = {
-        'endpoint_url': endpoint_url.rstrip('/'),
-        'aws_access_key_id': access_key,
-        'aws_secret_access_key': secret_key,
-        'region_name': region
+        'mode': mode,
+        'aws_access_key': aws_access_key,
+        'aws_secret_key': aws_secret_key,
+        'region': region,
+        'endpoint_url': clean_endpoint
     }
 
 
@@ -45,13 +50,18 @@ def get_boto3_client(service_name):
     Create a boto3 client for the given AWS service (e.g. 's3', 'iam', 'ec2').
     Uses the connection settings from set_aws_config().
     """
-    return boto3.client(
-        service_name,
-        endpoint_url=_aws_config['endpoint_url'],
-        aws_access_key_id=_aws_config['aws_access_key_id'],
-        aws_secret_access_key=_aws_config['aws_secret_access_key'],
-        region_name=_aws_config['region_name']
-    )
+    kwargs = {
+        'service_name': service_name,
+        'aws_access_key_id': _aws_config.get('aws_access_key', 'test'),
+        'aws_secret_access_key': _aws_config.get('aws_secret_key', 'test'),
+        'region_name': _aws_config.get('region', 'us-east-1')
+    }
+
+    # Only include endpoint_url if operating in localstack mode
+    if _aws_config.get('mode') == 'localstack' and _aws_config.get('endpoint_url'):
+        kwargs['endpoint_url'] = _aws_config['endpoint_url']
+
+    return boto3.client(**kwargs)
 
 
 def validate_connection():
@@ -64,7 +74,7 @@ def validate_connection():
         s3.list_buckets()
         return True, "Connected successfully to AWS/LocalStack!"
     except EndpointConnectionError:
-        return False, "Cannot reach the endpoint. Is LocalStack running?"
+        return False, "Cannot reach the endpoint. Is LocalStack running at the specified URL?"
     except NoCredentialsError:
         return False, "Invalid credentials. Check your access key and secret key."
     except ClientError as e:

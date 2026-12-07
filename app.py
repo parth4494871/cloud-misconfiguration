@@ -15,7 +15,7 @@ import json
 
 from config import SECRET_KEY, DATABASE, UPLOAD_FOLDER
 from database import init_db, save_scan, get_scan_history, get_scan_by_id
-from auth import auth_bp, login_required
+from auth import auth_bp, login_required, can_access_scan, get_visible_scans
 from aws_connection import set_aws_config, validate_connection, get_aws_config
 from scanners.s3_scanner import scan_s3
 from scanners.iam_scanner import scan_iam
@@ -43,9 +43,20 @@ init_db()
 @login_required
 def dashboard():
     """Main dashboard page — requires login."""
-    history = get_scan_history(limit=5)
+    history = get_visible_scans(g.user, limit=5)
     current_aws = get_aws_config()
     return render_template('index.html', history=history, aws_config=current_aws, user=g.user)
+
+
+@app.after_request
+def add_security_headers(response):
+    """Add security headers to every response."""
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['X-Frame-Options'] = 'DENY'
+    response.headers['X-XSS-Protection'] = '1; mode=block'
+    response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
+    response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;"
+    return response
 
 
 @app.route('/connect', methods=['GET', 'POST'])
@@ -109,7 +120,11 @@ def view_scan(scan_id):
     """View details of a previous scan."""
     scan = get_scan_by_id(scan_id)
     if not scan:
-        return "Scan not found", 440
+        return "Scan not found", 404
+
+    if not can_access_scan(g.user, scan):
+        return "Forbidden", 403
+
     return render_template('scan_detail.html', scan=scan, user=g.user)
 
 
@@ -117,7 +132,7 @@ def view_scan(scan_id):
 @login_required
 def scan_history():
     """View all historical scans."""
-    history = get_scan_history(limit=50)
+    history = get_visible_scans(g.user, limit=50)
     return render_template('history.html', history=history, user=g.user)
 
 
@@ -128,6 +143,9 @@ def download_report(scan_id):
     scan = get_scan_by_id(scan_id)
     if not scan:
         return "Scan not found", 404
+
+    if not can_access_scan(g.user, scan):
+        return "Forbidden", 403
 
     scan_data = {
         'score': scan['score'],
