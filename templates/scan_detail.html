@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Scan #{{ request.view_args.scan_id }} | Cloud Scanner{% endblock %}
+{% block body_attrs %}data-scan-id="{{ request.view_args.scan_id }}"{% endblock %}
+{% block content %}
+{% set sid = request.view_args.scan_id %}
+<div id="loading" class="sheet"><p class="empty muted">Loading scan…</p></div>
+
+<div id="content" hidden>
+  <div class="page-head">
+    <div class="score-block">
+      <span id="stamp" class="stamp" role="img" aria-label="Grade"><b>-</b><small>GRADE</small></span>
+      <div>
+        <div id="score" class="score-num"></div>
+        <p id="meta" class="muted" style="margin-top:.4rem"></p>
+      </div>
+    </div>
+    <div style="display:flex;gap:.6rem;flex-wrap:wrap">
+      <a class="btn btn-primary" href="{{ url_for('download_report', scan_id=sid) }}">Download PDF</a>
+      <a class="btn" href="{{ url_for('ui.export_csv', scan_id=sid) }}">CSV</a>
+      <a class="btn" href="{{ url_for('ui.export_json', scan_id=sid) }}">JSON</a>
+      <a class="btn" href="{{ url_for('ui.compare_page') }}?b={{ sid }}">Compare</a>
+    </div>
+  </div>
+
+  <div id="partial" class="partial-note" hidden><strong>Partial scan.</strong> Some scanners were skipped or failed (see Scanner coverage below), so the score only reflects what was actually checked.</div>
+
+  <div class="grid-3">
+    <section class="sheet"><header><h2>By severity</h2></header>
+      <div class="sheet-body" style="display:flex;gap:1.25rem;align-items:center;flex-wrap:wrap"><div id="donut"></div><div id="sev-legend" style="flex:1;min-width:8rem"></div></div></section>
+    <section class="sheet"><header><h2>By service</h2></header><div class="sheet-body" id="svc-bars"></div></section>
+    <section class="sheet"><header><h2>Fix these first</h2></header><div class="sheet-body"><ol id="top" style="padding-left:1.2rem;margin:0"></ol></div></section>
+  </div>
+
+  <section class="sheet" style="margin-top:1.5rem" aria-labelledby="f-h">
+    <header><h2 id="f-h">Findings</h2><span class="muted" id="f-count"></span></header>
+    <div class="toolbar">
+      <label class="field grow"><span>Search</span><input id="f-text" type="search" placeholder="Issue, resource, rule ID…"></label>
+      <label class="field"><span>Severity</span><select id="f-sev"><option value="">All severities</option>{% for s in ['CRITICAL','HIGH','MEDIUM','LOW'] %}<option value="{{ s }}">{{ s.title() }}</option>{% endfor %}</select></label>
+      <label class="field"><span>Service</span><select id="f-svc"></select></label>
+      <button id="expand-all" class="btn btn-sm" type="button">Expand all</button>
+    </div>
+    <div class="table-scroll"><table class="t">
+      <thead><tr><th><button data-sort="severity">Severity</button></th><th><button data-sort="issue">Issue</button></th><th><button data-sort="service">Service</button></th><th><button data-sort="resource">Resource</button></th></tr></thead>
+      <tbody id="f-body"></tbody></table></div>
+  </section>
+
+  <section class="sheet" style="margin-top:1.5rem"><header><h2>Scanner coverage</h2></header>
+    <div class="sheet-body"><ul class="roster" id="coverage"></ul></div></section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/scan_detail.js') }}"></script>{% endblock %}

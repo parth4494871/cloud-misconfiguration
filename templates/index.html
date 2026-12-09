@@ -1,246 +1,40 @@
 {% extends "base.html" %}
-
-{% block title %}Dashboard — Cloud Security Scanner{% endblock %}
-
+{% block title %}Dashboard | Cloud Scanner{% endblock %}
 {% block content %}
-<div class="max-w-6xl mx-auto space-y-8">
-
-    <!-- Top Connection & Action Header -->
-    <div class="bg-white rounded-xl shadow p-6 flex flex-col md:flex-row justify-between items-center gap-4">
-        <div>
-            <h1 class="text-2xl font-bold text-gray-800">Cloud Security Scanner</h1>
-            <p class="text-sm text-gray-500">
-                Connected Mode: <span class="font-semibold text-blue-600 uppercase">{{ aws_config.mode }}</span>
-                {% if aws_config.mode == 'localstack' %}
-                <span class="text-xs text-gray-400">({{ aws_config.endpoint_url }})</span>
-                {% else %}
-                <span class="text-xs text-gray-400">({{ aws_config.region }})</span>
-                {% endif %}
-            </p>
-        </div>
-        <div class="flex gap-3">
-            <a href="{{ url_for('connect_aws') }}" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded-lg font-medium transition text-sm">
-                ⚙️ Configure AWS
-            </a>
-            <button id="scan-btn" onclick="startScan()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-bold transition flex items-center gap-2">
-                <span>🔍</span> <span id="scan-btn-text">Run Security Scan</span>
-            </button>
-        </div>
-    </div>
-
-    <!-- Scan Results Container (Hidden initially until scan runs) -->
-    <div id="results-container" class="hidden space-y-8">
-
-        <!-- Score & Severity Overview Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-
-            <!-- Risk Score Card -->
-            <div class="bg-white rounded-xl shadow p-6 flex flex-col items-center justify-center text-center">
-                <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2">Risk Score & Grade</h3>
-                <div class="flex items-baseline gap-3">
-                    <span id="score-val" class="text-5xl font-extrabold text-gray-800">0</span>
-                    <span class="text-gray-400 text-lg">/100</span>
-                </div>
-                <div id="grade-badge" class="mt-3 text-2xl font-bold px-4 py-1 rounded-full bg-gray-100 text-gray-800">
-                    Grade: -
-                </div>
-            </div>
-
-            <!-- Severity Breakdowns Chart -->
-            <div class="bg-white rounded-xl shadow p-6 flex flex-col items-center">
-                <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2">Findings Distribution</h3>
-                <div class="w-48 h-48">
-                    <canvas id="severityChart"></canvas>
-                </div>
-            </div>
-
-            <!-- Action & Export Card -->
-            <div class="bg-white rounded-xl shadow p-6 flex flex-col justify-center items-center text-center">
-                <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">Export Results</h3>
-                <p class="text-xs text-gray-500 mb-4">Download comprehensive PDF report with step-by-step remediation commands.</p>
-                <a id="download-pdf-btn" href="#" class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2 px-5 rounded-lg shadow transition flex items-center gap-2 text-sm">
-                    📄 Download PDF Report
-                </a>
-            </div>
-
-        </div>
-
-        <!-- Detailed Findings Table -->
-        <div class="bg-white rounded-xl shadow overflow-hidden">
-            <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center">
-                <h3 class="font-bold text-gray-800 text-lg">Detailed Findings</h3>
-                <span id="findings-count" class="bg-blue-50 text-blue-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">0 Issues Found</span>
-            </div>
-
-            <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm text-gray-600">
-                    <thead class="bg-gray-50 text-gray-700 uppercase text-xs">
-                        <tr>
-                            <th class="px-6 py-3">Severity</th>
-                            <th class="px-6 py-3">Service</th>
-                            <th class="px-6 py-3">Issue</th>
-                            <th class="px-6 py-3">Resource</th>
-                            <th class="px-6 py-3">Remediation</th>
-                        </tr>
-                    </thead>
-                    <tbody id="findings-tbody" class="divide-y divide-gray-100">
-                        <!-- Rows dynamically populated -->
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
-    </div>
-
-    <!-- Scan History Table -->
-    {% if history %}
-    <div class="bg-white rounded-xl shadow overflow-hidden">
-        <div class="px-6 py-4 border-b border-gray-100">
-            <h3 class="font-bold text-gray-800 text-lg">Recent Scan History</h3>
-        </div>
-        <table class="w-full text-left text-sm text-gray-600">
-            <thead class="bg-gray-50 text-gray-700 uppercase text-xs">
-                <tr>
-                    <th class="px-6 py-3">Scan ID</th>
-                    <th class="px-6 py-3">Score</th>
-                    <th class="px-6 py-3">Grade</th>
-                    <th class="px-6 py-3">Date</th>
-                    <th class="px-6 py-3">Actions</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-                {% for scan in history %}
-                <tr>
-                    <td class="px-6 py-4 font-mono text-xs text-gray-500">#{{ scan.id }}</td>
-                    <td class="px-6 py-4 font-semibold text-gray-800">{{ scan.score }}/100</td>
-                    <td class="px-6 py-4">
-                        <span class="px-2.5 py-0.5 text-xs font-bold rounded-full
-                            {% if scan.grade == 'A' %}bg-emerald-100 text-emerald-800
-                            {% elif scan.grade == 'B' %}bg-blue-100 text-blue-800
-                            {% elif scan.grade == 'C' %}bg-amber-100 text-amber-800
-                            {% elif scan.grade == 'D' %}bg-orange-100 text-orange-800
-                            {% else %}bg-rose-100 text-rose-800{% endif %}">
-                            Grade {{ scan.grade }}
-                        </span>
-                    </td>
-                    <td class="px-6 py-4 text-xs text-gray-400">{{ scan.created_at }}</td>
-                    <td class="px-6 py-4">
-                        <a href="{{ url_for('download_report', scan_id=scan.id) }}" class="text-blue-600 hover:text-blue-800 font-medium text-xs">
-                            📄 Download PDF
-                        </a>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% endif %}
-
+{% set cfg = aws_config or {} %}
+<input type="hidden" id="connect-url" value="{{ url_for('connect_aws') }}">
+<div class="page-head">
+  <div>
+    <h1>Check your cloud setup</h1>
+    <p>
+      Connected to <strong>{{ 'AWS' if cfg.mode == 'aws' else 'LocalStack' }}</strong>
+      {% if cfg.mode != 'aws' and cfg.endpoint_url %}at <span class="mono">{{ cfg.endpoint_url }}</span>{% elif cfg.region %}in <span class="mono">{{ cfg.region }}</span>{% endif %}.
+      The scan only reads settings; it never changes anything.
+    </p>
+  </div>
+  <div style="display:flex;gap:.75rem;flex-wrap:wrap">
+    <a class="btn" href="{{ url_for('connect_aws') }}">Configure AWS</a>
+    <button id="scan-btn" class="btn btn-primary" type="button">Run scan</button>
+  </div>
 </div>
 
-<!-- JavaScript for Dynamic Scanning & Chart.js -->
-<script>
-let severityChart = null;
+<div class="grid-2">
+  <section class="sheet" aria-labelledby="res-h">
+    <header><h2 id="res-h">Latest result</h2></header>
+    <div class="sheet-body">
+      <p id="last-line" class="muted">No scan has been run yet.</p>
+      <div id="result" hidden style="margin-top:1.25rem"></div>
+    </div>
+  </section>
+  <section class="sheet" aria-labelledby="ros-h">
+    <header><h2 id="ros-h">Scanners</h2></header>
+    <div class="sheet-body"><ul class="roster" id="roster" aria-live="polite"></ul></div>
+  </section>
+</div>
 
-async function startScan() {
-    const btn = document.getElementById('scan-btn');
-    const btnText = document.getElementById('scan-btn-text');
-
-    btn.disabled = true;
-    btnText.innerText = "Scanning AWS Environment...";
-
-    try {
-        const response = await fetch('/api/scan', { method: 'POST' });
-        const data = await response.json();
-
-        if (response.ok) {
-            renderResults(data);
-        } else {
-            alert('Scan failed: ' + (data.error || 'Unknown error'));
-        }
-    } catch (err) {
-        alert('Scan request failed: ' + err.message);
-    } finally {
-        btn.disabled = false;
-        btnText.innerText = "Run Security Scan";
-    }
-}
-
-function renderResults(data) {
-    document.getElementById('results-container').classList.remove('hidden');
-    document.getElementById('score-val').innerText = data.score;
-
-    // Set Grade badge & color
-    const gradeBadge = document.getElementById('grade-badge');
-    gradeBadge.innerText = 'Grade: ' + data.grade;
-    gradeBadge.className = 'mt-3 text-2xl font-bold px-4 py-1 rounded-full ';
-
-    if (data.grade === 'A') gradeBadge.classList.add('bg-emerald-100', 'text-emerald-800');
-    else if (data.grade === 'B') gradeBadge.classList.add('bg-blue-100', 'text-blue-800');
-    else if (data.grade === 'C') gradeBadge.classList.add('bg-amber-100', 'text-amber-800');
-    else if (data.grade === 'D') gradeBadge.classList.add('bg-orange-100', 'text-orange-800');
-    else gradeBadge.classList.add('bg-rose-100', 'text-rose-800');
-
-    // PDF Download URL
-    document.getElementById('download-pdf-btn').href = '/report/' + data.scan_id;
-
-    // Severity Counts
-    const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
-    const tbody = document.getElementById('findings-tbody');
-    tbody.innerHTML = '';
-
-    data.findings.forEach(f => {
-        counts[f.severity] = (counts[f.severity] || 0) + 1;
-
-        const row = document.createElement('tr');
-        row.className = 'hover:bg-gray-50';
-
-        let sevBadgeClass = 'bg-gray-100 text-gray-800';
-        if (f.severity === 'CRITICAL') sevBadgeClass = 'bg-rose-100 text-rose-800 font-bold';
-        else if (f.severity === 'HIGH') sevBadgeClass = 'bg-amber-100 text-amber-800 font-bold';
-        else if (f.severity === 'MEDIUM') sevBadgeClass = 'bg-blue-100 text-blue-800';
-        else if (f.severity === 'LOW') sevBadgeClass = 'bg-emerald-100 text-emerald-800';
-
-        row.innerHTML = `
-            <td class="px-6 py-4"><span class="px-2.5 py-0.5 text-xs rounded-full ${sevBadgeClass}">${f.severity}</span></td>
-            <td class="px-6 py-4 font-semibold text-gray-800">${f.service}</td>
-            <td class="px-6 py-4">${f.issue}</td>
-            <td class="px-6 py-4 font-mono text-xs text-gray-500">${f.resource}</td>
-            <td class="px-6 py-4 text-xs text-emerald-700 font-mono">${f.remediation || 'N/A'}</td>
-        `;
-        tbody.appendChild(row);
-    });
-
-    document.getElementById('findings-count').innerText = `${data.findings.length} Issues Found`;
-
-    // Render Chart.js Doughnut
-    renderChart(counts);
-}
-
-function renderChart(counts) {
-    const ctx = document.getElementById('severityChart').getContext('2d');
-
-    if (severityChart) {
-        severityChart.destroy();
-    }
-
-    severityChart = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-            labels: ['Critical', 'High', 'Medium', 'Low'],
-            datasets: [{
-                data: [counts.CRITICAL, counts.HIGH, counts.MEDIUM, counts.LOW],
-                backgroundColor: ['#DC2626', '#F59E0B', '#3B82F6', '#10B981']
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 10 } } }
-            }
-        }
-    });
-}
-</script>
+<section class="sheet" style="margin-top:1.5rem" aria-labelledby="rec-h">
+  <header><h2 id="rec-h">Recent scans</h2><a href="{{ url_for('scan_history') }}">All history</a></header>
+  <div id="recent-body"><p class="empty muted">Loading…</p></div>
+</section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>{% endblock %}

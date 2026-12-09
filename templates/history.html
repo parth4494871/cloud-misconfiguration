@@ -1,60 +1,25 @@
 {% extends "base.html" %}
-
-{% block title %}Scan History — Cloud Security Scanner{% endblock %}
-
+{% block title %}History | Cloud Scanner{% endblock %}
 {% block content %}
-<div class="max-w-6xl mx-auto space-y-6">
-
-    <div class="flex justify-between items-center">
-        <h1 class="text-2xl font-bold text-gray-800">Complete Scan History</h1>
-        <a href="{{ url_for('dashboard') }}" class="text-sm text-blue-600 hover:text-blue-800 font-semibold">
-            ← Back to Dashboard
-        </a>
-    </div>
-
-    <div class="bg-white rounded-xl shadow overflow-hidden">
-        <table class="w-full text-left text-sm text-gray-600">
-            <thead class="bg-gray-50 text-gray-700 uppercase text-xs">
-                <tr>
-                    <th class="px-6 py-3">Scan ID</th>
-                    <th class="px-6 py-3">Score</th>
-                    <th class="px-6 py-3">Grade</th>
-                    <th class="px-6 py-3">Scanned At</th>
-                    <th class="px-6 py-3">Report</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-                {% for scan in history %}
-                <tr class="hover:bg-gray-50">
-                    <td class="px-6 py-4 font-mono text-xs text-gray-500">#{{ scan.id }}</td>
-                    <td class="px-6 py-4 font-bold text-gray-800">{{ scan.score }}/100</td>
-                    <td class="px-6 py-4">
-                        <span class="px-2.5 py-0.5 text-xs font-bold rounded-full
-                            {% if scan.grade == 'A' %}bg-emerald-100 text-emerald-800
-                            {% elif scan.grade == 'B' %}bg-blue-100 text-blue-800
-                            {% elif scan.grade == 'C' %}bg-amber-100 text-amber-800
-                            {% elif scan.grade == 'D' %}bg-orange-100 text-orange-800
-                            {% else %}bg-rose-100 text-rose-800{% endif %}">
-                            Grade {{ scan.grade }}
-                        </span>
-                    </td>
-                    <td class="px-6 py-4 text-xs text-gray-400">{{ scan.created_at }}</td>
-                    <td class="px-6 py-4">
-                        <a href="{{ url_for('download_report', scan_id=scan.id) }}" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded text-xs font-semibold transition flex items-center gap-1 w-max">
-                            📄 Download PDF
-                        </a>
-                    </td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="5" class="px-6 py-8 text-center text-gray-400">
-                        No previous security scans found.
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-
+{% set u = g.get('user') %}
+<div class="page-head">
+  <div><h1>Scan history</h1><p>Every scan you can see, newest first. Tick two to see what changed between them.</p></div>
+  <button id="cmp-btn" class="btn btn-primary" type="button" disabled>Pick two scans to compare</button>
 </div>
+
+<section class="sheet" aria-labelledby="tr-h"><header><h2 id="tr-h">Score over time</h2></header><div class="sheet-body" id="trend"></div></section>
+
+<section class="sheet" style="margin-top:1.5rem">
+  <div class="toolbar">
+    <label class="field"><span>From</span><input type="date" id="d-from"></label>
+    <label class="field"><span>To</span><input type="date" id="d-to"></label>
+    <button id="d-clear" class="btn btn-sm" type="button">Clear dates</button>
+  </div>
+  <div class="table-scroll"><table class="t">
+    <thead><tr><th></th><th>Scan</th><th>Score</th><th>Findings</th><th>When</th>{% if u and u.role in ('admin', 'auditor') %}<th id="h-owner">Run by</th>{% endif %}<th></th></tr></thead>
+    <tbody id="h-body"><tr><td colspan="7" class="empty muted">Loading…</td></tr></tbody></table></div>
+  <div class="pager"><span id="pg-info" class="muted"></span>
+    <span><button id="pg-prev" class="btn btn-sm" type="button">Previous</button> <button id="pg-next" class="btn btn-sm" type="button">Next</button></span></div>
+</section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/history.js') }}"></script>{% endblock %}

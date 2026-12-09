@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Not found | Cloud Scanner{% endblock %}
+{% block content %}
+<div class="err-page">
+  <div class="err-code"><span class="mark">404</span></div>
+  <h1 style="font-size:2rem;margin-top:1rem">Nothing here</h1>
+  <p>The page or scan you asked for doesn't exist, or it was deleted. Check the address, or head back and pick it from History.</p>
+  <a class="btn btn-primary" href="{{ url_for('dashboard') }}">Back to the dashboard</a>
+</div>
+{% endblock %}

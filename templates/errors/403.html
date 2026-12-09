@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Not allowed | Cloud Scanner{% endblock %}
+{% block content %}
+<div class="err-page">
+  <div class="err-code"><span class="mark">403</span></div>
+  <h1 style="font-size:2rem;margin-top:1rem">This one isn't yours to open</h1>
+  <p>Your role can't view this page or scan. Scans are private to the person who ran them, unless you're an auditor or admin.</p>
+  <a class="btn btn-primary" href="{{ url_for('dashboard') }}">Back to the dashboard</a>
+</div>
+{% endblock %}

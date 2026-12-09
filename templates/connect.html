@@ -1,79 +1,44 @@
 {% extends "base.html" %}
-
-{% block title %}Connect AWS Credentials — Cloud Security Scanner{% endblock %}
-
+{% block title %}Configure AWS | Cloud Scanner{% endblock %}
 {% block content %}
-<div class="max-w-xl mx-auto bg-white rounded-xl shadow p-8">
-    <h2 class="text-2xl font-bold text-gray-800 mb-2">Configure AWS Connection</h2>
-    <p class="text-sm text-gray-500 mb-6">Connect to LocalStack for local testing or real AWS credentials for cloud scanning.</p>
+{% set cfg = aws_config or {} %}
+{% set mode = cfg.mode or 'localstack' %}
+<div class="page-head"><div><h1>Configure AWS</h1><p>Choose what to scan. Test the connection first; nothing is saved until you press Save.</p></div></div>
+<div class="grid-2">
+  <form id="connect-form" class="sheet" method="POST" action="{{ url_for('connect_aws') }}" autocomplete="off">
+    {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+    <header><h2>Connection</h2></header>
+    <div class="sheet-body">
+      {% if error %}<div class="flash danger" style="margin-bottom:1rem">{{ error }}</div>{% endif %}
+      <fieldset style="border:0;padding:0;margin:0 0 1.25rem"><legend class="sr-only">Scan target</legend>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem">
+          <label class="mode-opt sheet" style="padding:.9rem;cursor:pointer"><input type="radio" name="mode" value="localstack" {% if mode != 'aws' %}checked{% endif %}> <strong>LocalStack</strong><br><span class="muted">Practice on a local copy of AWS</span></label>
+          <label class="mode-opt sheet" style="padding:.9rem;cursor:pointer"><input type="radio" name="mode" value="aws" {% if mode == 'aws' %}checked{% endif %}> <strong>Real AWS</strong><br><span class="muted">Scan an actual account</span></label>
+        </div></fieldset>
 
-    {% if error %}
-    <div class="mb-6 p-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm">
-        ⚠️ {{ error }}
+      <label class="field"><span>Access key ID</span><input type="text" class="mono" name="aws_access_key" value="{{ cfg.aws_access_key or '' }}" autocomplete="off" required></label>
+      <label class="field"><span>Secret access key</span>
+        <div class="input-row"><input type="password" class="mono" name="aws_secret_key" value="{{ cfg.aws_secret_key or '' }}" autocomplete="new-password" {% if mode == 'aws' and not cfg.aws_secret_key %}placeholder="Paste it again to change connection"{% endif %} required>
+          <button type="button" id="show-secret" class="btn btn-sm" aria-pressed="false">Show</button></div></label>
+      <label class="field"><span>Region</span><input type="text" name="region" value="{{ cfg.region or 'us-east-1' }}" required pattern="[a-z]{2}(-[a-z]+)+-[0-9]"><small>For example us-east-1 or ap-south-1.</small></label>
+      <div id="endpoint-box"><label class="field"><span>LocalStack endpoint</span><input type="text" class="mono" name="endpoint_url" value="{{ cfg.endpoint_url or 'http://localhost:4566' }}"></label></div>
+
+      <div id="test-result" class="flash" hidden role="status"></div>
+      <div style="display:flex;gap:.75rem;flex-wrap:wrap;margin-top:.5rem">
+        <button type="button" id="test-btn" class="btn">Test connection</button>
+        <button type="submit" class="btn btn-primary">Save connection</button>
+      </div>
     </div>
-    {% endif %}
+  </form>
 
-    <form method="POST" action="{{ url_for('connect_aws') }}" class="space-y-6">
-
-        <!-- Mode Selection -->
-        <div>
-            <label class="block text-sm font-semibold text-gray-700 mb-2">Connection Target</label>
-            <div class="grid grid-cols-2 gap-4">
-                <label class="border rounded-lg p-4 flex items-center gap-3 cursor-pointer hover:bg-gray-50">
-                    <input type="radio" name="mode" value="localstack" {% if aws_config.mode == 'localstack' %}checked{% endif %} onchange="toggleEndpoint(true)">
-                    <div>
-                        <div class="font-bold text-sm text-gray-800">LocalStack</div>
-                        <div class="text-xs text-gray-400">Local emulation</div>
-                    </div>
-                </label>
-                <label class="border rounded-lg p-4 flex items-center gap-3 cursor-pointer hover:bg-gray-50">
-                    <input type="radio" name="mode" value="aws" {% if aws_config.mode == 'aws' %}checked{% endif %} onchange="toggleEndpoint(false)">
-                    <div>
-                        <div class="font-bold text-sm text-gray-800">AWS Cloud</div>
-                        <div class="text-xs text-gray-400">Real AWS account</div>
-                    </div>
-                </label>
-            </div>
-        </div>
-
-        <!-- Credentials -->
-        <div class="space-y-4">
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">AWS Access Key ID</label>
-                <input type="text" name="aws_access_key" value="{{ aws_config.aws_access_key }}" required class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 font-mono text-sm">
-            </div>
-
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">AWS Secret Access Key</label>
-                <input type="password" name="aws_secret_key" value="{{ aws_config.aws_secret_key }}" required class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 font-mono text-sm">
-            </div>
-
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">AWS Region</label>
-                <input type="text" name="region" value="{{ aws_config.region }}" required class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 text-sm">
-            </div>
-
-            <div id="endpoint-container" class="{% if aws_config.mode != 'localstack' %}hidden{% endif %}">
-                <label class="block text-sm font-medium text-gray-700 mb-1">LocalStack Endpoint URL</label>
-                <input type="text" name="endpoint_url" value="{{ aws_config.endpoint_url or 'http://localhost:4566' }}" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 text-sm font-mono">
-            </div>
-        </div>
-
-        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg transition text-sm">
-            Save & Validate Connection
-        </button>
-
-    </form>
+  <aside class="stack">
+    <section id="aws-warning" class="partial-note" hidden>
+      <strong>Use read-only keys.</strong> Create a dedicated IAM user with the <span class="mono">SecurityAudit</span> and <span class="mono">ViewOnlyAccess</span> managed policies. Never paste root or administrator keys.
+    </section>
+    <section class="sheet"><header><h2>What gets checked</h2></header>
+      <div class="sheet-body"><p>The scanner lists and reads configuration for S3, IAM, security groups, RDS, CloudTrail and the other registered services. It does not create, change or delete resources.</p>
+        <p class="muted" style="margin-top:.75rem">Saved keys live in the server's memory, not the database. They are cleared when you log out or the app restarts.</p></div></section>
+  </aside>
 </div>
-
-<script>
-function toggleEndpoint(show) {
-    const container = document.getElementById('endpoint-container');
-    if (show) {
-        container.classList.remove('hidden');
-    } else {
-        container.classList.add('hidden');
-    }
-}
-</script>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/connect.js') }}"></script>{% endblock %}
