@@ -1,38 +1,30 @@
-# Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
-*$py.class
-
-# C extensions
 *.so
-
-# Virtual Environments
+.pytest_cache/
 venv/
+.venv/
 env/
 ENV/
-env.bak/
 venv.bak/
-
-# SQLite Database
+env.bak/
 *.db
-cloud_scanner.db
-
-# Environment variables & secrets
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
 .env
-.env.local
+.env.*
+!.env.example
 *.pem
 *.key
-
-# Reports & Downloads
 uploads/
-*.pdf
-
-# IDE & Editor Settings
+*.log
 .vscode/
 .idea/
 *.swp
 *.swo
 .DS_Store
-
-# LocalStack / Temporary Files
+Thumbs.db
 .localstack/
