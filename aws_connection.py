@@ -143,6 +143,20 @@ def get_boto3_client(service_name, config=None):
     )
 
 
+def get_account_id(config=None):
+    """AWS account ID of the active credentials, or None if unavailable.
+
+    Used to scope finding identity. LocalStack answers with its own
+    account ID (000000000000 by default). Read-only call.
+    """
+    try:
+        identity = get_boto3_client("sts", config).get_caller_identity()
+        account = str(identity.get("Account") or "").strip()
+        return account or None
+    except Exception:
+        return None
+
+
 def validate_connection(config=None):
     try:
         s3 = get_boto3_client("s3", config)

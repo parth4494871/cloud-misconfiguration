@@ -29,6 +29,7 @@ from flask import Blueprint, Response, current_app, g, jsonify, render_template,
 
 from auth import login_required
 from database import get_db
+from findings_api import lifecycle_for_scan
 
 ui_bp = Blueprint('ui', __name__)
 
@@ -157,7 +158,10 @@ def api_scan(scan_id):
     row, err = _scan_or_error(scan_id)
     if err:
         return err
-    return jsonify(_row_to_scan(row, with_findings=True))
+    out = _row_to_scan(row, with_findings=True)
+    out['account_id'] = row['account_id'] if 'account_id' in row.keys() else None
+    out['resolved_findings'] = lifecycle_for_scan(scan_id, out['findings'])
+    return jsonify(out)
 
 
 @ui_bp.route('/api/scans/<int:scan_id>', methods=['DELETE'])

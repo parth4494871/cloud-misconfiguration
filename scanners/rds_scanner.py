@@ -1,6 +1,6 @@
 
 from aws_connection import get_boto3_client
-from scanners.base import BaseScanner
+from scanners.base import BaseScanner, collect
 
 
 class RDSScanner(BaseScanner):
@@ -12,9 +12,7 @@ class RDSScanner(BaseScanner):
 
         rds = get_boto3_client("rds")
 
-        instances = rds.describe_db_instances().get(
-            "DBInstances", []
-        )
+        instances = collect(rds, "describe_db_instances", "DBInstances")
 
         for database in instances:
 

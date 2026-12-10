@@ -28,6 +28,7 @@
         {% if u %}
           <a href="{{ url_for('dashboard') }}" {% if ep == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
           <a href="{{ url_for('scan_history') }}" {% if ep in ('scan_history', 'view_scan', 'ui.compare_page') %}aria-current="page"{% endif %}>History</a>
+          <a href="{{ url_for('findings.findings_page') }}" {% if ep in ('findings.findings_page', 'findings.finding_page') %}aria-current="page"{% endif %}>Findings</a>
           <a href="{{ url_for('connect_aws') }}" {% if ep == 'connect_aws' %}aria-current="page"{% endif %}>Configure AWS</a>
           {% for link in extra_nav|default([]) %}<a href="{{ link.url }}" {% if ep == link.endpoint %}aria-current="page"{% endif %}>{{ link.label }}</a>{% endfor %}
         {% endif %}

@@ -18,6 +18,12 @@
   </div>
 </div>
 
+<div class="tiles" id="lc-tiles" aria-label="Findings by status">
+  {% for s, label in [('NEW','New'),('OPEN','Open'),('REOPENED','Reopened'),('RESOLVED','Resolved')] %}
+  <a class="tile" href="{{ url_for('findings.findings_page') }}?status={{ s }}"><b data-count="{{ s }}">-</b><span>{{ label }} findings</span></a>
+  {% endfor %}
+</div>
+
 <div class="grid-2">
   <section class="sheet" aria-labelledby="res-h">
     <header><h2 id="res-h">Latest result</h2></header>

@@ -1,6 +1,6 @@
 
 from aws_connection import get_boto3_client
-from scanners.base import BaseScanner
+from scanners.base import BaseScanner, collect
 
 
 class VPCScanner(BaseScanner):
@@ -12,13 +12,13 @@ class VPCScanner(BaseScanner):
 
         ec2 = get_boto3_client("ec2")
 
-        vpcs = ec2.describe_vpcs().get("Vpcs", [])
+        vpcs = collect(ec2, "describe_vpcs", "Vpcs")
 
         try:
 
             logged = {
                 log.get("ResourceId")
-                for log in ec2.describe_flow_logs().get("FlowLogs", [])
+                for log in collect(ec2, "describe_flow_logs", "FlowLogs")
                 if log.get("FlowLogStatus", "ACTIVE") == "ACTIVE"
             }
 

@@ -36,11 +36,65 @@ def init_db():
         additions = {
             'scanner_status': "TEXT DEFAULT '{}'",
             'region': 'TEXT',
-            'scan_duration_ms': 'INTEGER'
+            'scan_duration_ms': 'INTEGER',
+            'account_id': 'TEXT'
         }
         for name, definition in additions.items():
             if name not in columns:
                 conn.execute(f'ALTER TABLE scans ADD COLUMN {name} {definition}')
+        _create_lifecycle_tables(conn)
+
+
+def _create_lifecycle_tables(conn):
+    """Persistent findings and their per-scan occurrences (additive migration).
+
+    Existing scans keep their findings JSON untouched; lifecycle tracking
+    starts with the first scan after this migration runs.
+    """
+    conn.execute('''CREATE TABLE IF NOT EXISTS findings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        fingerprint TEXT NOT NULL UNIQUE,
+        finding_uid TEXT NOT NULL UNIQUE,
+        rule_id TEXT NOT NULL,
+        service TEXT NOT NULL,
+        resource_id TEXT NOT NULL,
+        resource_name TEXT,
+        account_id TEXT NOT NULL,
+        region TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('NEW', 'OPEN', 'RESOLVED', 'REOPENED')),
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL,
+        resolved_at TEXT,
+        first_scan_id INTEGER,
+        last_scan_id INTEGER,
+        resolved_scan_id INTEGER
+    )''')
+    conn.execute('''CREATE INDEX IF NOT EXISTS idx_findings_scope
+        ON findings (account_id, service, region, status)''')
+    conn.execute('''CREATE TABLE IF NOT EXISTS finding_occurrences (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        finding_id INTEGER NOT NULL REFERENCES findings(id),
+        scan_id INTEGER NOT NULL REFERENCES scans(id),
+        status_at_detection TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        issue TEXT,
+        impact TEXT,
+        evidence TEXT,
+        remediation TEXT,
+        remediation_detail TEXT,
+        detected_at TEXT NOT NULL,
+        UNIQUE (finding_id, scan_id)
+    )''')
+    conn.execute('''CREATE INDEX IF NOT EXISTS idx_occurrences_scan
+        ON finding_occurrences (scan_id)''')
+    conn.execute('''CREATE TABLE IF NOT EXISTS finding_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        finding_id INTEGER NOT NULL REFERENCES findings(id),
+        scan_id INTEGER REFERENCES scans(id),
+        event TEXT NOT NULL CHECK (event IN ('NEW', 'RESOLVED', 'REOPENED')),
+        at TEXT NOT NULL,
+        UNIQUE (finding_id, scan_id, event)
+    )''')
 
 
 def create_user(username, email, password_hash, role='user'):
@@ -61,17 +115,26 @@ def get_user_by_id(user_id):
         return dict(row) if row else None
 
 
+def insert_scan(conn, score, grade, findings, user_id=None, aws_endpoint=None,
+                scanner_status=None, region=None, scan_duration_ms=None,
+                account_id=None):
+    """Insert a scan row on an open connection (caller owns the transaction)."""
+    result = conn.execute('''INSERT INTO scans
+        (user_id, score, grade, findings, aws_endpoint, timestamp,
+         scanner_status, region, scan_duration_ms, account_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+        (user_id, score, grade, json.dumps(findings), aws_endpoint,
+         datetime.now().isoformat(), json.dumps(scanner_status or {}),
+         region, scan_duration_ms, account_id))
+    return result.lastrowid
+
+
 def save_scan(score, grade, findings, user_id=None, aws_endpoint=None,
-              scanner_status=None, region=None, scan_duration_ms=None):
+              scanner_status=None, region=None, scan_duration_ms=None,
+              account_id=None):
     with closing(get_db()) as conn, conn:
-        result = conn.execute('''INSERT INTO scans
-            (user_id, score, grade, findings, aws_endpoint, timestamp,
-             scanner_status, region, scan_duration_ms)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-            (user_id, score, grade, json.dumps(findings), aws_endpoint,
-             datetime.now().isoformat(), json.dumps(scanner_status or {}),
-             region, scan_duration_ms))
-        return result.lastrowid
+        return insert_scan(conn, score, grade, findings, user_id, aws_endpoint,
+                           scanner_status, region, scan_duration_ms, account_id)
 
 
 def _scan_dict(row):

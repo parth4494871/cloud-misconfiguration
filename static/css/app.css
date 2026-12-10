@@ -233,3 +233,23 @@ tr.detail > td { background: var(--paper-2); padding: 1rem 1.1rem 1.25rem 2.2rem
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media print { .masthead, .footer, .btn, .toolbar, .pager, .icon-btn { display: none !important; } body { background: #fff; } .sheet { border-color: #999; } }
 #test-result { margin-bottom: .9rem; }
+
+/* Finding lifecycle + structured remediation */
+.st-chip { display: inline-block; font: 700 .72rem var(--font-mono); letter-spacing: .04em; border-radius: 3px; padding: .05rem .4rem; border: 1px solid currentColor; vertical-align: middle; }
+.st-NEW { color: var(--crit); background: var(--crit-bg); }
+.st-REOPENED { color: var(--high); background: var(--high-bg); }
+.st-OPEN { color: var(--ink-3); background: var(--paper-2); }
+.st-RESOLVED { color: var(--low); background: var(--low-bg); }
+.remed { margin-top: .6rem; font-size: .9rem; }
+.remed h5 { margin: .7rem 0 .2rem; font: 700 .8rem var(--font-body); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }
+.remed ol, .remed ul { margin: 0; padding-left: 1.2rem; }
+.remed li { margin-bottom: .25rem; }
+.remed code { font: 400 .82rem var(--font-mono); word-break: break-word; }
+.lc-meta { display: grid; grid-template-columns: auto 1fr; gap: .2rem .8rem; margin-top: .75rem; font-size: .85rem; }
+.lc-meta dt { color: var(--ink-3); } .lc-meta dd { margin: 0; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+@media (max-width: 760px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tile { display: block; text-decoration: none; color: inherit; border: 1px solid var(--rule); border-radius: 3px; padding: .8rem 1rem; background: var(--paper); }
+.tile:hover { border-color: var(--ink); }
+.tile b { display: block; font: 800 1.8rem var(--font-display, inherit); }
+.tile span { font-size: .85rem; color: var(--ink-3); }

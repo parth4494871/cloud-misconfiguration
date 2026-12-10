@@ -1,6 +1,6 @@
 
 from aws_connection import get_boto3_client
-from scanners.base import BaseScanner
+from scanners.base import BaseScanner, collect
 
 
 # port: (service name, severity). Rule ID is SG-PORT-<port>.
@@ -48,9 +48,7 @@ class SecurityGroupScanner(BaseScanner):
 
         ec2 = get_boto3_client("ec2")
 
-        groups = ec2.describe_security_groups().get(
-            "SecurityGroups", []
-        )
+        groups = collect(ec2, "describe_security_groups", "SecurityGroups")
 
         for group in groups:
 

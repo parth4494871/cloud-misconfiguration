@@ -1,14 +1,30 @@
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from datetime import datetime, timezone
 from abc import ABC, abstractmethod
 from urllib.request import urlopen
 import json
-import hashlib
 
 from botocore.exceptions import ClientError
 from aws_connection import get_aws_config
 from scanners.rules import get_rule, cis_for
+from scanners.remediation import remediation_for
+from scanners import identity
+
+
+def collect(client, operation, key, **kwargs):
+    """Return every item of a list/describe call, following pagination.
+
+    A truncated first page would make a scan look complete while missing
+    resources, which could wrongly resolve findings, so paginate whenever
+    botocore supports it.
+    """
+    can_paginate = getattr(client, "can_paginate", None)
+    if can_paginate is not None and can_paginate(operation):
+        return [item
+                for page in client.get_paginator(operation).paginate(**kwargs)
+                for item in page.get(key, [])]
+    return getattr(client, operation)(**kwargs).get(key, [])
 
 
 # Common finding structure
@@ -27,8 +43,14 @@ class Finding:
     detected_at: str
     # Phase 2 (additive): CIS AWS Foundations v1.5.0 control ID(s), "" if none.
     cis_control: str = ""
-    # Unique finding tracking identifier
+    # Unique finding tracking identifier (display form of the fingerprint)
     finding_uid: str = ""
+    # Stable identity: SHA-256 of account + scope region + rule + resource
+    fingerprint: str = ""
+    account_id: str = ""
+    resource_id: str = ""
+    # Structured guidance from scanners/remediation.py; None for unknown rules
+    remediation_detail: dict = field(default=None)
 
 
 # Exception for unavailable services
@@ -44,8 +66,9 @@ class BaseScanner(ABC):
     name = "Unknown"
     aws_service = ""
 
-    def __init__(self):
+    def __init__(self, account_id=None):
 
+        self.account_id = account_id
         self.config = get_aws_config()
         self.region = self.config["region"]
 
@@ -153,8 +176,11 @@ class BaseScanner(ABC):
                 rule_id = item["id"]
                 resource = item["resource"]
                 reg = item.get("region", self.region)
-                uid_hash = hashlib.sha256(f"{rule_id}:{resource}:{reg}".encode()).hexdigest()[:8].upper()
-                finding_uid = f"FIND-{rule_id}-{uid_hash}"
+                digest = identity.fingerprint(
+                    self.account_id, item["service"], reg, rule_id,
+                    item.get("resource_id") or resource
+                )
+                finding_uid = identity.finding_uid(rule_id, digest)
 
                 finding = Finding(
 
@@ -182,7 +208,17 @@ class BaseScanner(ABC):
                         "cis_control", cis_for(rule_id)
                     ),
 
-                    finding_uid=finding_uid
+                    finding_uid=finding_uid,
+
+                    fingerprint=digest,
+
+                    account_id=self.account_id or "",
+
+                    resource_id=identity.resource_id(
+                        item.get("resource_id") or resource
+                    ),
+
+                    remediation_detail=remediation_for(rule_id)
                 )
 
                 output.append(asdict(finding))

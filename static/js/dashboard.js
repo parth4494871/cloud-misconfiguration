@@ -46,7 +46,7 @@
       clearInterval(timer);
       scannerNames = Object.keys(d.scanner_status || {});
       drawRoster(rowsFromStatus(d.scanner_status)); renderResult(d); toast('Scan saved as #' + d.scan_id);
-      loadRecent();
+      loadRecent(); loadSummary();
     } catch (e) {
       clearInterval(timer);
       const st = e.data && e.data.scanner_status;
@@ -69,6 +69,13 @@
     } catch (e) { $('#recent-body').innerHTML = `<div class="empty"><strong>Could not load recent scans.</strong>${esc(e.message)}</div>`; }
   }
 
+  async function loadSummary() {
+    try {
+      const { counts } = await api('/api/findings/summary');
+      $$('#lc-tiles [data-count]').forEach((b) => { b.textContent = counts[b.dataset.count] ?? 0; });
+    } catch (e) { /* tiles keep their placeholder */ }
+  }
+
   btn.addEventListener('click', runScan);
-  drawRoster([]); loadRecent();
+  drawRoster([]); loadRecent(); loadSummary();
 })();

@@ -6,7 +6,7 @@ from urllib.parse import unquote
 from botocore.exceptions import ClientError
 
 from aws_connection import get_boto3_client
-from scanners.base import BaseScanner
+from scanners.base import BaseScanner, collect
 
 
 class IAMScanner(BaseScanner):
@@ -22,9 +22,7 @@ class IAMScanner(BaseScanner):
         self.check_root_account(iam)
         self.check_inline_policies(iam)
 
-        users = iam.list_users().get(
-            "Users", []
-        )
+        users = collect(iam, "list_users", "Users")
 
         for user in users:
 
@@ -35,11 +33,12 @@ class IAMScanner(BaseScanner):
 
             try:
 
-                devices = iam.list_mfa_devices(
+                devices = collect(
+                    iam, "list_mfa_devices", "MFADevices",
                     UserName=username
                 )
 
-                if not devices.get("MFADevices", []):
+                if not devices:
 
                     self.findings.append({
 
@@ -67,9 +66,10 @@ class IAMScanner(BaseScanner):
 
             try:
 
-                keys = iam.list_access_keys(
+                keys = {"AccessKeyMetadata": collect(
+                    iam, "list_access_keys", "AccessKeyMetadata",
                     UserName=username
-                )
+                )}
 
                 for key in keys.get(
                     "AccessKeyMetadata", []
@@ -124,11 +124,10 @@ class IAMScanner(BaseScanner):
 
             try:
 
-                policies = (
-                    iam.list_attached_user_policies(
-                        UserName=username
-                    )
-                )
+                policies = {"AttachedPolicies": collect(
+                    iam, "list_attached_user_policies",
+                    "AttachedPolicies", UserName=username
+                )}
 
                 for policy in policies.get(
                     "AttachedPolicies", []
@@ -308,9 +307,8 @@ class IAMScanner(BaseScanner):
 
         # Active access keys
 
-        keys = iam.list_access_keys(UserName=username).get(
-            "AccessKeyMetadata", []
-        )
+        keys = collect(iam, "list_access_keys", "AccessKeyMetadata",
+                       UserName=username)
 
         for key in keys:
 
@@ -362,7 +360,7 @@ class IAMScanner(BaseScanner):
 
             try:
 
-                items = getattr(iam, lister)().get(key, [])
+                items = collect(iam, lister, key)
 
             except Exception as error:
 

@@ -7,7 +7,7 @@
   function visible() {
     const t = q.text.toLowerCase();
     const rows = findings.filter((f) => (!q.sev || f.severity === q.sev) && (!q.svc || f.service === q.svc) &&
-      (!t || [f.issue, f.resource, f.service, f.id, f.impact, cisOf(f)].join(' ').toLowerCase().includes(t)));
+      (!t || [f.issue, f.resource, f.service, f.id, f.impact, cisOf(f), f.finding_uid, f.lifecycle && f.lifecycle.status].join(' ').toLowerCase().includes(t)));
     const key = (f) => sortKey === 'severity' ? (SEV_RANK[f.severity] ?? 9) : String(f[sortKey] ?? '').toLowerCase();
     return rows.sort((a, b) => (key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0) * sortDir);
   }
@@ -19,17 +19,35 @@
     body.innerHTML = rows.map((f, i) => `
       <tr class="finding" data-sev="${esc(f.severity)}" data-i="${i}" tabindex="0" role="button" aria-expanded="false" aria-controls="d-${i}">
         <td>${sevBadge(f.severity)}</td>
-        <td><span class="twist" aria-hidden="true">&#9656;</span>${esc(f.issue)}${f.id ? ` <span class="chip">${esc(f.id)}</span>` : ''}</td>
+        <td><span class="twist" aria-hidden="true">&#9656;</span>${esc(f.issue)}${f.id ? ` <span class="chip">${esc(f.id)}</span>` : ''}${f.lifecycle && f.lifecycle.status_in_scan && f.lifecycle.status_in_scan !== 'OPEN' ? ' ' + statusChip(f.lifecycle.status_in_scan) : ''}</td>
         <td>${esc(f.service)}</td><td class="resource">${esc(f.resource)}</td></tr>
       <tr class="detail" id="d-${i}" hidden><td colspan="4"><div class="detail-grid">
         <div><h4>Why it matters</h4><p>${esc(f.impact || 'No impact text recorded.')}</p>
           ${f.finding_uid ? `<p style="margin-top:.75rem"><span class="muted">Unique ID</span> <span class="chip mono">${esc(f.finding_uid)}</span></p>` : ''}
+          ${lifecycleHtml(f)}
           ${cisOf(f) ? `<p style="margin-top:.75rem"><span class="muted">CIS reference</span> <span class="chip">${esc(cisOf(f))}</span></p>` : ''}
           <p class="muted" style="margin-top:.75rem;font-size:.85rem">${f.region ? 'Region ' + esc(f.region) : ''}${f.detected_at ? ' &middot; detected ' + fmtDate(f.detected_at) : ''}</p></div>
         <div><h4>How to fix it</h4>
-          <div class="fix"><span class="fix-text">${esc(f.remediation || 'No remediation text recorded.')}</span><button type="button" class="btn btn-sm copy">Copy</button></div></div>
+          ${remediationHtml(f)}</div>
       </div></td></tr>`).join('');
-    rows.forEach((f, i) => { $(`#d-${i} .copy`).onclick = (e) => { e.stopPropagation(); copyText(f.remediation || '', 'Fix copied'); }; });
+    rows.forEach((f, i) => { $(`#d-${i} .copy`).onclick = (e) => { e.stopPropagation(); copyText(remediationText(f), 'Fix copied'); }; });
+  }
+
+  function lifecycleHtml(f) {
+    const l = f.lifecycle;
+    if (!l) return '';
+    return `<dl class="lc-meta">
+      <dt>Status now</dt><dd>${statusChip(l.status)}${l.status_in_scan ? ` <span class="muted">(${esc(LC_TEXT[l.status_in_scan] || l.status_in_scan)} in this scan)</span>` : ''}</dd>
+      <dt>First seen</dt><dd>${fmtDate(l.first_seen)}</dd>
+      <dt>Last seen</dt><dd>${fmtDate(l.last_seen)}</dd>
+      ${l.resolved_at ? `<dt>Resolved</dt><dd>${fmtDate(l.resolved_at)}</dd>` : ''}
+      <dt>Seen in</dt><dd>${esc(l.occurrences ?? 0)} scan${l.occurrences === 1 ? '' : 's'} &middot; <a href="/findings/${encodeURIComponent(l.finding_uid)}">View history</a></dd>
+    </dl>`;
+  }
+
+  function drawResolved(items) {
+    $('#resolved').hidden = !items.length;
+    $('#resolved-body').innerHTML = items.map((r) => `<li style="margin-bottom:.5rem">${statusChip('RESOLVED')} ${esc(r.latest_issue || r.rule_id)} <span class="chip">${esc(r.rule_id)}</span><br><span class="mono muted">${esc(r.resource_name || r.resource_id)}</span> &middot; <a href="/findings/${encodeURIComponent(r.finding_uid)}">History</a></li>`).join('');
   }
 
   function toggleRow(tr) {
@@ -67,7 +85,7 @@
   async function load() {
     try {
       const d = await api(`/api/scans/${id}`);
-      findings = d.findings || []; drawHeader(d); drawTable();
+      findings = d.findings || []; drawHeader(d); drawTable(); drawResolved(d.resolved_findings || []);
       $('#loading').hidden = true; $('#content').hidden = false;
     } catch (e) { $('#loading').innerHTML = `<div class="empty"><strong>Could not load this scan.</strong>${esc(e.message)}</div>`; }
   }

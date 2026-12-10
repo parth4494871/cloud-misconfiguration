@@ -2,7 +2,7 @@
 import json
 
 from aws_connection import get_boto3_client
-from scanners.base import BaseScanner
+from scanners.base import BaseScanner, collect
 from botocore.exceptions import ClientError
 
 
@@ -15,9 +15,7 @@ class S3Scanner(BaseScanner):
 
         s3 = get_boto3_client("s3")
 
-        buckets = s3.list_buckets().get(
-            "Buckets", []
-        )
+        buckets = collect(s3, "list_buckets", "Buckets")
 
         for bucket in buckets:
 

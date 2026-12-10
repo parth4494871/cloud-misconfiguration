@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ finding_uid }} | Cloud Scanner{% endblock %}
+{% block body_attrs %}data-finding-uid="{{ finding_uid }}"{% endblock %}
+{% block content %}
+<div id="fd-loading" class="sheet"><p class="empty muted">Loading finding…</p></div>
+<div id="fd-content" hidden>
+  <div class="page-head">
+    <div><h1 id="fd-title"></h1><p id="fd-sub" class="muted"></p></div>
+    <a class="btn" href="{{ url_for('findings.findings_page') }}">All findings</a>
+  </div>
+
+  <div class="grid-2">
+    <section class="sheet"><header><h2>Lifecycle</h2></header><div class="sheet-body"><dl class="lc-meta" id="fd-meta"></dl>
+      <h4 style="margin-top:1rem">Status changes</h4><ul id="fd-events" style="padding-left:1.2rem;margin:.3rem 0 0"></ul></div></section>
+    <section class="sheet"><header><h2>How to fix it</h2></header><div class="sheet-body" id="fd-fix"></div></section>
+  </div>
+
+  <section class="sheet" style="margin-top:1.5rem"><header><h2>Detected in</h2><span class="muted">Severity and evidence as recorded at each scan</span></header>
+    <div class="table-scroll"><table class="t">
+      <thead><tr><th>Scan</th><th>Detected</th><th>Severity</th><th>State</th><th>Issue and evidence</th></tr></thead>
+      <tbody id="fd-occ"></tbody></table></div></section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/finding_detail.js') }}"></script>{% endblock %}

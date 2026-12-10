@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Findings | Cloud Scanner{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Findings across scans</h1><p>Each misconfiguration keeps one ID for its whole life: new when first detected, resolved when a complete scan of its service no longer finds it, reopened if it comes back.</p></div>
+</div>
+
+<section class="sheet">
+  <div class="toolbar">
+    <label class="field"><span>Status</span><select id="fl-status">
+      <option value="">All statuses</option><option value="NEW">New</option><option value="OPEN">Open</option>
+      <option value="REOPENED">Reopened</option><option value="RESOLVED">Resolved</option></select></label>
+    <label class="field grow"><span>Search</span><input id="fl-text" type="search" placeholder="Finding ID, rule, resource, service…"></label>
+  </div>
+  <div class="table-scroll"><table class="t">
+    <thead><tr><th>Status</th><th>Finding</th><th>Resource</th><th>Account / region</th><th>First seen</th><th>Last seen</th><th>Scans</th></tr></thead>
+    <tbody id="fl-body"><tr><td colspan="7" class="empty muted">Loading…</td></tr></tbody></table></div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/findings.js') }}"></script>{% endblock %}

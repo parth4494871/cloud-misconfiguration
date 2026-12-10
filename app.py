@@ -4,20 +4,23 @@ import time
 from flask import (Flask, render_template, request, jsonify, redirect,
                    url_for, send_file, g, flash)
 from config import SECRET_KEY, DATABASE, UPLOAD_FOLDER
-from database import init_db, save_scan, get_scan_history, get_scan_by_id
+from database import init_db, get_scan_history, get_scan_by_id
 from auth import auth_bp, login_required
 from aws_connection import (set_aws_config, validate_connection,
-                            get_aws_config, build_aws_config)
+                            get_aws_config, build_aws_config, get_account_id)
 from scanners.registry import SCANNER_REGISTRY
 from risk_engine import calculate_risk, get_service_breakdown, get_top_risks
 from report_generator import generate_pdf_report
 from ui_api import ui_bp
+from findings_api import findings_bp
+from lifecycle import save_scan_with_lifecycle, utc_now
 
 app = Flask(__name__)
 app.config.update(SECRET_KEY=SECRET_KEY, DATABASE=DATABASE, UPLOAD_FOLDER=UPLOAD_FOLDER)
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 app.register_blueprint(auth_bp, url_prefix='/auth')
 app.register_blueprint(ui_bp)
+app.register_blueprint(findings_bp)
 init_db()
 
 
@@ -89,13 +92,18 @@ def connect_aws():
 @login_required
 def run_scan():
     started = time.perf_counter()
+    scanned_at = utc_now()
     config = get_aws_config()
+    # Scopes finding identity; None disables lifecycle updates for this scan.
+    account_id = get_account_id()
     findings = []
     scanner_status = {}
     for scanner_class in SCANNER_REGISTRY:
         name = scanner_class.name
         try:
-            result = scanner_class().run()
+            scanner = scanner_class()
+            scanner.account_id = account_id
+            result = scanner.run()
             status = result['status']
             if status not in ('ok', 'skipped', 'error'):
                 raise ValueError('Unexpected scanner status')
@@ -120,10 +128,13 @@ def run_scan():
         data['error'] = 'No scanner completed successfully. No score was generated.'
         return jsonify(data), 503
     score, grade = calculate_risk(findings)
-    scan_id = save_scan(score, grade, findings, user_id=g.user['id'],
-                        aws_endpoint=config['endpoint_url'], scanner_status=scanner_status,
-                        region=config['region'], scan_duration_ms=elapsed)
+    scan_id, lifecycle = save_scan_with_lifecycle(
+        score, grade, findings, user_id=g.user['id'],
+        aws_endpoint=config['endpoint_url'], scanner_status=scanner_status,
+        region=config['region'], scan_duration_ms=elapsed,
+        account_id=account_id, scanned_at=scanned_at)
     data.update(scan_id=scan_id, score=score, grade=grade, findings=findings,
+                account_id=account_id, lifecycle=lifecycle,
                 service_breakdown=get_service_breakdown(findings),
                 top_risks=get_top_risks(findings, 5))
     return jsonify(data)

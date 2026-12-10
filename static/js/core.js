@@ -100,3 +100,34 @@ function drawTrend(el, scans) {            // scans: oldest -> newest, each {sco
 
 /* Flash messages can be dismissed on every page. */
 document.addEventListener('click', (e) => { const b = e.target.closest('.flash button'); if (b) b.parentElement.remove(); });
+
+/* Finding lifecycle + structured remediation (shared by scan detail and finding history). */
+const LC_TEXT = { NEW: 'New', OPEN: 'Open', REOPENED: 'Reopened', RESOLVED: 'Resolved' };
+const statusChip = (s) => s ? `<span class="st-chip st-${esc(s)}">${esc(LC_TEXT[s] || s)}</span>` : '';
+const safeUrl = (u) => /^https:\/\//.test(String(u || '')) ? u : '';
+
+/* Render remediation. Older findings only carry the plain `remediation` string. */
+function remediationHtml(f) {
+  const d = f.remediation_detail;
+  const summary = esc(f.remediation || (d && d.summary) || 'No remediation text recorded.');
+  if (!d || typeof d !== 'object') return `<div class="fix"><span class="fix-text">${summary}</span><button type="button" class="btn btn-sm copy">Copy</button></div>`;
+  const list = (tag, items) => (items || []).length ? `<${tag}>${items.map((x) => `<li>${esc(x)}</li>`).join('')}</${tag}>` : '';
+  const refs = (d.references || []).map(safeUrl).filter(Boolean);
+  return `<div class="fix"><span class="fix-text">${esc(d.summary || f.remediation || '')}</span><button type="button" class="btn btn-sm copy">Copy</button></div>
+    <div class="remed">
+      ${(d.steps || []).length ? `<h5>Steps</h5>${list('ol', d.steps)}` : ''}
+      ${(d.verify || []).length ? `<h5>Verify the fix</h5>${list('ul', d.verify)}` : ''}
+      ${refs.length || d.cis ? `<h5>References</h5><ul>${d.cis ? `<li>${esc(d.cis)}</li>` : ''}${refs.map((u) => `<li><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace('https://docs.aws.amazon.com/', 'AWS docs: '))}</a></li>`).join('')}</ul>` : ''}
+    </div>`;
+}
+
+/* Plain-text version for the Copy button. */
+function remediationText(f) {
+  const d = f.remediation_detail;
+  if (!d || typeof d !== 'object') return f.remediation || '';
+  const out = [d.summary || f.remediation || ''];
+  if ((d.steps || []).length) out.push('', 'Steps:', ...d.steps.map((s, i) => `${i + 1}. ${s}`));
+  if ((d.verify || []).length) out.push('', 'Verify:', ...d.verify.map((s) => `- ${s}`));
+  if (d.cis || (d.references || []).length) out.push('', 'References:', ...(d.cis ? [d.cis] : []), ...(d.references || []));
+  return out.join('\n');
+}
