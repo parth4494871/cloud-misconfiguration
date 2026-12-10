@@ -23,6 +23,7 @@
         <td>${esc(f.service)}</td><td class="resource">${esc(f.resource)}</td></tr>
       <tr class="detail" id="d-${i}" hidden><td colspan="4"><div class="detail-grid">
         <div><h4>Why it matters</h4><p>${esc(f.impact || 'No impact text recorded.')}</p>
+          ${f.finding_uid ? `<p style="margin-top:.75rem"><span class="muted">Unique ID</span> <span class="chip mono">${esc(f.finding_uid)}</span></p>` : ''}
           ${cisOf(f) ? `<p style="margin-top:.75rem"><span class="muted">CIS reference</span> <span class="chip">${esc(cisOf(f))}</span></p>` : ''}
           <p class="muted" style="margin-top:.75rem;font-size:.85rem">${f.region ? 'Region ' + esc(f.region) : ''}${f.detected_at ? ' &middot; detected ' + fmtDate(f.detected_at) : ''}</p></div>
         <div><h4>How to fix it</h4>

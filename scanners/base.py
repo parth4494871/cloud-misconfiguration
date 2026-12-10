@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from abc import ABC, abstractmethod
 from urllib.request import urlopen
 import json
+import hashlib
 
 from botocore.exceptions import ClientError
 from aws_connection import get_aws_config
@@ -26,6 +27,8 @@ class Finding:
     detected_at: str
     # Phase 2 (additive): CIS AWS Foundations v1.5.0 control ID(s), "" if none.
     cis_control: str = ""
+    # Unique finding tracking identifier
+    finding_uid: str = ""
 
 
 # Exception for unavailable services
@@ -147,10 +150,15 @@ class BaseScanner(ABC):
         for item in self.findings:
 
             try:
+                rule_id = item["id"]
+                resource = item["resource"]
+                reg = item.get("region", self.region)
+                uid_hash = hashlib.sha256(f"{rule_id}:{resource}:{reg}".encode()).hexdigest()[:8].upper()
+                finding_uid = f"FIND-{rule_id}-{uid_hash}"
 
                 finding = Finding(
 
-                    id=item["id"],
+                    id=rule_id,
 
                     severity=item["severity"].upper(),
 
@@ -158,23 +166,23 @@ class BaseScanner(ABC):
 
                     issue=item["issue"],
 
-                    resource=item["resource"],
+                    resource=resource,
 
                     impact=item["impact"],
 
                     remediation=item["remediation"],
 
-                    region=item.get(
-                        "region", self.region
-                    ),
+                    region=reg,
 
                     detected_at=datetime.now(
                         timezone.utc
                     ).isoformat(),
 
                     cis_control=item.get(
-                        "cis_control", cis_for(item["id"])
-                    )
+                        "cis_control", cis_for(rule_id)
+                    ),
+
+                    finding_uid=finding_uid
                 )
 
                 output.append(asdict(finding))
