@@ -64,10 +64,19 @@ class EBSScanner(BaseScanner):
         try:
 
             paginator = ec2.get_paginator("describe_snapshots")
+            pages = paginator.paginate(OwnerIds=["self"])
+            localstack_owner = _localstack_owner_id() if self.config["mode"] == "localstack" else None
 
-            for page in paginator.paginate(OwnerIds=["self"]):
+            for page in pages:
 
                 for snapshot in page.get("Snapshots", []):
+
+                    # LocalStack 3.8 may ignore OwnerIds=["self"] and return
+                    # snapshots from its synthetic AMI catalogue. Filter those
+                    # results using the account identity returned by STS. AWS
+                    # already enforces the owner filter server-side.
+                    if localstack_owner is not None and snapshot.get("OwnerId") != localstack_owner:
+                        continue
 
                     self.check_snapshot(ec2, snapshot)
 
@@ -121,3 +130,9 @@ def _label(item, id_key):
     )
 
     return f"{name} ({item[id_key]})" if name else item[id_key]
+
+
+def _localstack_owner_id():
+    """Return LocalStack's active account id for client-side owner filtering."""
+    sts = get_boto3_client("sts")
+    return str(sts.get_caller_identity()["Account"])
