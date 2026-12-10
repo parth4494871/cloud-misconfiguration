@@ -53,7 +53,12 @@ class VPCScanner(BaseScanner):
                             impact=(
                                 "Default subnets assign public IPs and "
                                 "were not designed for this workload."
-                            )
+                            ),
+                            evidence={
+                                "IsDefault": True,
+                                "CidrBlock": vpc.get("CidrBlock"),
+                                "network_interfaces": len(interfaces),
+                            }
                         )
 
                 except Exception as error:
@@ -70,5 +75,6 @@ class VPCScanner(BaseScanner):
                     impact=(
                         "Network traffic cannot be investigated "
                         "after an incident."
-                    )
+                    ),
+                    evidence={"active_flow_logs": 0}
                 )

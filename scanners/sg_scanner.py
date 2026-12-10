@@ -66,12 +66,12 @@ class SecurityGroupScanner(BaseScanner):
                 "IpPermissions", []
             ):
 
-                self.check_rule(rule, resource)
+                self.check_rule(rule, resource, group_id)
 
         self.check_unused(ec2, groups)
 
 
-    def check_rule(self, rule, resource):
+    def check_rule(self, rule, resource, group_id=None):
 
         from_port = rule.get("FromPort", 0)
 
@@ -90,6 +90,17 @@ class SecurityGroupScanner(BaseScanner):
             if cidr not in OPEN_SOURCES:
 
                 continue
+
+            source_key = "CidrIpv6" if ":" in cidr else "CidrIp"
+
+            evidence = {
+                "GroupId": group_id,
+                "Direction": "inbound",
+                "IpProtocol": "all (-1)" if protocol == "-1" else protocol,
+                "FromPort": None if protocol == "-1" else from_port,
+                "ToPort": None if protocol == "-1" else to_port,
+                source_key: cidr,
+            }
 
 
             # CHECK 1: All Traffic Open
@@ -112,7 +123,8 @@ class SecurityGroupScanner(BaseScanner):
                     "remediation": (
                         "Restrict incoming traffic "
                         "to required ports and sources."
-                    )
+                    ),
+                    "evidence": evidence
                 })
 
                 continue
@@ -131,7 +143,12 @@ class SecurityGroupScanner(BaseScanner):
                     impact=(
                         "Any service started on these ports "
                         "is immediately internet-facing."
-                    )
+                    ),
+                    evidence={
+                        **evidence,
+                        "port_count": to_port - from_port + 1,
+                        "max_port_count": WIDE_PORT_RANGE,
+                    }
                 )
 
 
@@ -160,7 +177,8 @@ class SecurityGroupScanner(BaseScanner):
                         "remediation": (
                             f"Restrict access to port "
                             f"{port} to trusted IP ranges."
-                        )
+                        ),
+                        "evidence": {**evidence, "Port": port}
                     })
 
 
@@ -205,7 +223,12 @@ class SecurityGroupScanner(BaseScanner):
                     impact=(
                         "Stale groups clutter reviews and can be "
                         "attached later with outdated rules."
-                    )
+                    ),
+                    evidence={
+                        "GroupId": group.get("GroupId"),
+                        "VpcId": group.get("VpcId"),
+                        "attached_network_interfaces": 0,
+                    }
                 )
 
 

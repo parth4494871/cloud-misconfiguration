@@ -50,6 +50,13 @@ Owner: Parth. Reviewed for schema compatibility by: _(Sarthak)_
 - **Tests:** `pytest` runs the offline moto suite in `tests/` (install `requirements-dev.txt`). Root scripts `test_scanners.py` (live LocalStack) and `test_phase1_integration.py` are run directly with `python`.
 - **Seed:** `seed.py` now creates a failing (`demo-*`, `open-db-sg`, `admin-user`) and a passing (`secure-*`) resource for each Phase 2 rule that LocalStack supports.
 
+## Phase 5 additions (additive only, no renames)
+
+- **Finding evidence:** every finding has an `evidence` dict holding the AWS configuration values that triggered the rule, e.g. SG-PORT-22 → `{"GroupId": "sg-…", "Direction": "inbound", "IpProtocol": "tcp", "FromPort": 22, "ToPort": 22, "CidrIp": "0.0.0.0/0", "Port": 22}`. Keys use the AWS API field name where one exists (so they match the `verify` CLI output in the remediation); derived values use snake_case (`age_days`, `max_age_days`). `null` means the setting is absent. Pass it with `add_finding(..., evidence={...})` or an `"evidence"` key in a full finding dict; `BaseScanner.run()` makes it JSON-safe (`clean_evidence`: datetimes become ISO strings) and defaults it to `{}`. Old stored findings lack it.
+- **Lifecycle:** `finding_occurrences.evidence` now also stores the finding's evidence under `config`, so each scan keeps what was misconfigured at that time. No schema change.
+- **UI / PDF:** the scan detail page, the finding history page and the PDF report show an Evidence block when one was recorded.
+- **EC2 scanner:** new `EC2Scanner` (`name = "EC2"`, service `EC2`, regional). `EC2-001` IMDSv2 not enforced (`MetadataOptions.HttpTokens != "required"` while `HttpEndpoint` is not `disabled`), `EC2-002` instance has a public IPv4 address. Terminated and shutting-down instances are skipped; stopped instances are still checked. Registry now has 10 scanners.
+
 ### Phase 2 limitations
 
 - Root-account checks (IAM-006/007) depend on what the emulator reports for `GetAccountSummary`; they cannot be seeded.

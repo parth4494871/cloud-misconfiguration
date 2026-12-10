@@ -43,7 +43,13 @@ class RDSScanner(BaseScanner):
                     "remediation": (
                         "Disable public accessibility "
                         "and use private network access."
-                    )
+                    ),
+                    "evidence": {
+                        "PubliclyAccessible": True,
+                        "Endpoint": (database.get("Endpoint") or {}).get("Address"),
+                        "Port": (database.get("Endpoint") or {}).get("Port"),
+                        "Engine": database.get("Engine"),
+                    }
                 })
 
 
@@ -70,7 +76,11 @@ class RDSScanner(BaseScanner):
                         "Create an encrypted snapshot copy "
                         "and restore to an encrypted instance "
                         "using a planned migration."
-                    )
+                    ),
+                    "evidence": {
+                        "StorageEncrypted": database.get("StorageEncrypted", False),
+                        "KmsKeyId": database.get("KmsKeyId"),
+                    }
                 })
 
 
@@ -98,7 +108,8 @@ class RDSScanner(BaseScanner):
                     "remediation": (
                         "Enable automated backups with "
                         "an appropriate retention period."
-                    )
+                    ),
+                    "evidence": {"BackupRetentionPeriod": retention}
                 })
 
 
@@ -111,7 +122,11 @@ class RDSScanner(BaseScanner):
                     impact=(
                         "An Availability Zone outage takes "
                         "the database offline."
-                    )
+                    ),
+                    evidence={
+                        "MultiAZ": database.get("MultiAZ", False),
+                        "AvailabilityZone": database.get("AvailabilityZone"),
+                    }
                 )
 
 
@@ -126,7 +141,12 @@ class RDSScanner(BaseScanner):
                     impact=(
                         "Security patches in minor engine "
                         "versions are not applied."
-                    )
+                    ),
+                    evidence={
+                        "AutoMinorVersionUpgrade":
+                            database.get("AutoMinorVersionUpgrade", False),
+                        "EngineVersion": database.get("EngineVersion"),
+                    }
                 )
 
 
@@ -139,7 +159,11 @@ class RDSScanner(BaseScanner):
                     impact=(
                         "The database can be deleted by "
                         "a single API call or mistake."
-                    )
+                    ),
+                    evidence={
+                        "DeletionProtection":
+                            database.get("DeletionProtection", False)
+                    }
                 )
 
 

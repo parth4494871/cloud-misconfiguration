@@ -110,6 +110,12 @@ RULES = {
                 "Copy the snapshot with encryption enabled and delete the original."),
     "EBS-004": ("MEDIUM", "EBS", "EBS encryption by default is disabled", "2.2.1",
                 "Enable EBS encryption by default in every region."),
+    # --------------------------------------------------------------- EC2
+    "EC2-001": ("HIGH", "EC2", "IMDSv2 is not enforced (IMDSv1 allowed)", "",
+                "Set the instance metadata option HttpTokens to required."),
+    "EC2-002": ("MEDIUM", "EC2", "Instance has a public IP address", "",
+                "Move the instance to a private subnet behind a load balancer or NAT, "
+                "or confirm the exposure is intended."),
     # --------------------------------------------------------------- KMS
     "KMS-001": ("MEDIUM", "KMS", "Customer managed key rotation is disabled", "3.8",
                 "Enable automatic annual key rotation."),

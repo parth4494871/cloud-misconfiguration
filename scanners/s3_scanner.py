@@ -29,6 +29,8 @@ class S3Scanner(BaseScanner):
                     Bucket=bucket_name
                 )
 
+                public_grants = []
+
                 for grant in acl.get("Grants", []):
 
                     uri = grant.get(
@@ -40,24 +42,30 @@ class S3Scanner(BaseScanner):
                         or "AuthenticatedUsers" in uri
                     ):
 
-                        self.findings.append({
-
-                            "id": "S3-001",
-                            "severity": "CRITICAL",
-                            "service": "S3",
-                            "issue": "Bucket has public ACL",
-                            "resource": bucket_name,
-                            "impact": (
-                                "Public grants may expose "
-                                "bucket data."
-                            ),
-                            "remediation": (
-                                "Remove public ACL grants "
-                                "and restrict bucket access."
-                            )
+                        public_grants.append({
+                            "Grantee": uri,
+                            "Permission": grant.get("Permission"),
                         })
 
-                        break
+                if public_grants:
+
+                    self.findings.append({
+
+                        "id": "S3-001",
+                        "severity": "CRITICAL",
+                        "service": "S3",
+                        "issue": "Bucket has public ACL",
+                        "resource": bucket_name,
+                        "impact": (
+                            "Public grants may expose "
+                            "bucket data."
+                        ),
+                        "remediation": (
+                            "Remove public ACL grants "
+                            "and restrict bucket access."
+                        ),
+                        "evidence": {"Grants": public_grants}
+                    })
 
             except Exception as error:
 
@@ -110,7 +118,14 @@ class S3Scanner(BaseScanner):
                             "remediation": (
                                 "Review and remove public "
                                 "policy statements."
-                            )
+                            ),
+                            "evidence": {
+                                "Sid": statement.get("Sid"),
+                                "Effect": effect,
+                                "Principal": principal,
+                                "Action": statement.get("Action"),
+                                "Resource": statement.get("Resource"),
+                            }
                         })
 
                         break
@@ -159,7 +174,13 @@ class S3Scanner(BaseScanner):
                         ),
                         "remediation": (
                             "Enable S3 bucket versioning."
-                        )
+                        ),
+                        "evidence": {
+                            # AWS omits Status until versioning is first set.
+                            "Status": versioning.get(
+                                "Status", "not set (never enabled)"
+                            )
+                        }
                     })
 
                 # CHECK 7: MFA delete (only meaningful when versioned)
@@ -171,7 +192,13 @@ class S3Scanner(BaseScanner):
                         impact=(
                             "Versions can be permanently deleted "
                             "without a second factor."
-                        )
+                        ),
+                        evidence={
+                            "Status": status,
+                            "MFADelete": versioning.get(
+                                "MFADelete", "not set"
+                            ),
+                        }
                     )
 
             except Exception as error:
@@ -196,7 +223,11 @@ class S3Scanner(BaseScanner):
                         impact=(
                             "New objects are not encrypted "
                             "at rest by default."
-                        )
+                        ),
+                        evidence={
+                            "ServerSideEncryptionConfiguration": None,
+                            "GetBucketEncryption": _code(error),
+                        }
                     )
 
                 else:
@@ -210,6 +241,8 @@ class S3Scanner(BaseScanner):
 
             # CHECK 5: Block Public Access
 
+            block_evidence = {}
+
             try:
 
                 block = s3.get_public_access_block(
@@ -221,6 +254,11 @@ class S3Scanner(BaseScanner):
                     if not block.get(key, False)
                 ]
 
+                block_evidence = {
+                    key: bool(block.get(key, False))
+                    for key in BLOCK_PUBLIC_ACCESS_KEYS
+                }
+
             except ClientError as error:
 
                 if _code(error) == (
@@ -228,6 +266,11 @@ class S3Scanner(BaseScanner):
                 ):
 
                     disabled = list(BLOCK_PUBLIC_ACCESS_KEYS)
+
+                    block_evidence = {
+                        "PublicAccessBlockConfiguration": None,
+                        "GetPublicAccessBlock": _code(error),
+                    }
 
                 else:
 
@@ -250,7 +293,8 @@ class S3Scanner(BaseScanner):
                     impact=(
                         "A future ACL or policy change could "
                         "make the bucket public."
-                    )
+                    ),
+                    evidence=block_evidence
                 )
 
 
@@ -269,7 +313,8 @@ class S3Scanner(BaseScanner):
                         impact=(
                             "Requests to the bucket cannot be "
                             "audited after an incident."
-                        )
+                        ),
+                        evidence={"LoggingEnabled": None}
                     )
 
             except Exception as error:

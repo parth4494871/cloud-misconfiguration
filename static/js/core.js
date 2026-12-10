@@ -121,6 +121,24 @@ function remediationHtml(f) {
     </div>`;
 }
 
+/* Evidence: the AWS configuration values that triggered the rule.
+   Keys are AWS API field names where one exists; everything is escaped. */
+function evidenceValue(v) {
+  if (v === null || v === undefined || v === '') return '<span class="muted">not set</span>';
+  if (Array.isArray(v)) {
+    if (!v.length) return '<span class="muted">none</span>';
+    if (v.every((x) => x === null || typeof x !== 'object')) return esc(v.join(', '));
+  }
+  if (typeof v === 'object') return esc(JSON.stringify(v));
+  return esc(String(v));
+}
+
+function evidenceHtml(ev) {
+  const keys = ev && typeof ev === 'object' && !Array.isArray(ev) ? Object.keys(ev) : [];
+  if (!keys.length) return '';
+  return `<dl class="lc-meta evidence">${keys.map((k) => `<dt>${esc(k)}</dt><dd class="mono">${evidenceValue(ev[k])}</dd>`).join('')}</dl>`;
+}
+
 /* Plain-text version for the Copy button. */
 function remediationText(f) {
   const d = f.remediation_detail;

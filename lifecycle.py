@@ -51,10 +51,17 @@ def complete_services(scanner_status):
 
 
 def _evidence(f):
-    """The full observation as detected, kept verbatim for history."""
+    """The full observation as detected, kept verbatim for history.
+
+    `config` holds the AWS configuration values the scanner saw (the
+    finding's `evidence` field), so each occurrence shows exactly what was
+    misconfigured at that scan, even if it later changes.
+    """
     keep = ('id', 'severity', 'service', 'issue', 'resource', 'resource_id',
             'region', 'account_id', 'detected_at', 'cis_control', 'impact')
-    return json.dumps({k: f.get(k) for k in keep if k in f}, sort_keys=True)
+    snapshot = {k: f.get(k) for k in keep if k in f}
+    snapshot['config'] = f.get('evidence') or {}
+    return json.dumps(snapshot, sort_keys=True, default=str)
 
 
 def _event(conn, finding_id, scan_id, event, at):

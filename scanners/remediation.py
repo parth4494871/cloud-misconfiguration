@@ -43,6 +43,10 @@ DOCS = {
     "ct_cwl": f"{_D}/awscloudtrail/latest/userguide/send-cloudtrail-events-to-cloudwatch-logs.html",
     "ebs_encryption": f"{_D}/ebs/latest/userguide/ebs-encryption.html",
     "ebs_snapshot_share": f"{_D}/ebs/latest/userguide/ebs-modifying-snapshot-permissions.html",
+    "ec2_imdsv2": f"{_D}/AWSEC2/latest/UserGuide/configuring-IMDS-existing-instances.html",
+    "ec2_imds": f"{_D}/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html",
+    "ec2_public_ip": f"{_D}/AWSEC2/latest/UserGuide/using-instance-addressing.html",
+    "vpc_nat": f"{_D}/vpc/latest/userguide/vpc-nat-gateway.html",
     "kms_rotation": f"{_D}/kms/latest/developerguide/rotate-keys.html",
     "lambda_url_auth": f"{_D}/lambda/latest/dg/urls-auth.html",
     "lambda_policy": f"{_D}/lambda/latest/dg/access-control-resource-based.html",
@@ -564,6 +568,45 @@ REMEDIATION = {
          "Confirm EbsEncryptionByDefault is true.",
          "Re-run the scan and confirm this finding is marked Resolved."],
         ("ebs_encryption",)),
+    # --------------------------------------------------------------- EC2
+    "EC2-001": _r(
+        "The instance metadata service accepts IMDSv1 requests "
+        "(HttpTokens is optional). IMDSv1 needs no session token, so a "
+        "server-side request forgery (SSRF) bug in an application can read "
+        "the instance role's temporary credentials. Require IMDSv2.",
+        ["Check that the software on the instance supports IMDSv2 (current "
+         "AWS SDKs and CLI versions do). The CloudWatch metric "
+         "MetadataNoToken shows whether anything still uses IMDSv1.",
+         "Open the EC2 console, select the instance, then Actions, "
+         "Instance settings, Modify instance metadata options.",
+         "Set IMDSv2 to Required and save.",
+         "CLI: aws ec2 modify-instance-metadata-options --instance-id <id> "
+         "--http-tokens required --http-endpoint enabled",
+         "Set the same option in launch templates and AMI defaults so new "
+         "instances start with IMDSv2 required."],
+        ["aws ec2 describe-instances --instance-ids <id> "
+         "--query \"Reservations[].Instances[].MetadataOptions\"",
+         "Confirm HttpTokens is \"required\".",
+         "Re-run the scan and confirm this finding is marked Resolved."],
+        ("ec2_imdsv2", "ec2_imds")),
+    "EC2-002": _r(
+        "The instance has a public IPv4 address, so it can be reached from "
+        "the internet wherever its security groups allow. A public IP is not "
+        "a vulnerability by itself, but most workloads do not need one.",
+        ["Confirm whether the instance must be reachable from the internet.",
+         "If not, move the workload to a private subnet and reach it through "
+         "a load balancer, and use a NAT gateway for outbound traffic.",
+         "For administration, use Systems Manager Session Manager instead of "
+         "SSH or RDP over a public IP.",
+         "In public subnets that should not hand out addresses, turn off "
+         "'Auto-assign public IPv4 address' on the subnet.",
+         "If public exposure is intended, make sure its security groups only "
+         "open the ports it serves."],
+        ["aws ec2 describe-instances --instance-ids <id> "
+         "--query \"Reservations[].Instances[].PublicIpAddress\"",
+         "Confirm the result is empty.",
+         "Re-run the scan and confirm this finding is marked Resolved."],
+        ("ec2_public_ip", "vpc_nat", "ssm_session")),
     # --------------------------------------------------------------- KMS
     "KMS-001": _r(
         "Automatic rotation is disabled on this customer managed symmetric "

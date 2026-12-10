@@ -23,6 +23,7 @@
         <td>${esc(f.service)}</td><td class="resource">${esc(f.resource)}</td></tr>
       <tr class="detail" id="d-${i}" hidden><td colspan="4"><div class="detail-grid">
         <div><h4>Why it matters</h4><p>${esc(f.impact || 'No impact text recorded.')}</p>
+          ${evidenceHtml(f.evidence) ? `<h4 style="margin-top:1rem">Evidence</h4>${evidenceHtml(f.evidence)}` : ''}
           ${f.finding_uid ? `<p style="margin-top:.75rem"><span class="muted">Unique ID</span> <span class="chip mono">${esc(f.finding_uid)}</span></p>` : ''}
           ${lifecycleHtml(f)}
           ${cisOf(f) ? `<p style="margin-top:.75rem"><span class="muted">CIS reference</span> <span class="chip">${esc(cisOf(f))}</span></p>` : ''}

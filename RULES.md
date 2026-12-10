@@ -81,6 +81,13 @@ Generated from `scanners/rules.py` (`python -m scanners.rules > RULES.md`). Edit
 | `EBS-003` | MEDIUM | EBS snapshot is not encrypted | Copy the snapshot with encryption enabled and delete the original. | - |
 | `EBS-004` | MEDIUM | EBS encryption by default is disabled | Enable EBS encryption by default in every region. | 2.2.1 |
 
+## EC2
+
+| Rule ID | Severity | Description | Remediation | CIS |
+|---|---|---|---|---|
+| `EC2-001` | HIGH | IMDSv2 is not enforced (IMDSv1 allowed) | Set the instance metadata option HttpTokens to required. | - |
+| `EC2-002` | MEDIUM | Instance has a public IP address | Move the instance to a private subnet behind a load balancer or NAT, or confirm the exposure is intended. | - |
+
 ## KMS
 
 | Rule ID | Severity | Description | Remediation | CIS |

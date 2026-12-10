@@ -74,5 +74,12 @@ class KMSScanner(BaseScanner):
                 impact=(
                     "A compromised key version stays valid "
                     "for all data encrypted with it."
-                )
+                ),
+                evidence={
+                    "KeyId": key_id,
+                    "KeyRotationEnabled": False,
+                    "KeyManager": meta.get("KeyManager"),
+                    "KeySpec": meta.get("KeySpec", "SYMMETRIC_DEFAULT"),
+                    "KeyState": meta.get("KeyState"),
+                }
             )

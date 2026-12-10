@@ -2,8 +2,11 @@
 (function () {
   const uid = document.body.dataset.findingUid;
 
-  function evidenceHtml(ev) {
+  /* Occurrence snapshot: AWS configuration seen at that scan (`config`),
+     else the identity fields older occurrences carry. */
+  function occurrenceEvidence(ev) {
     if (!ev || typeof ev !== 'object') return '';
+    if (ev.config && Object.keys(ev.config).length) return evidenceHtml(ev.config);
     const keys = ['resource', 'resource_id', 'region', 'account_id', 'cis_control'];
     return `<dl class="lc-meta">${keys.filter((k) => ev[k]).map((k) => `<dt>${esc(k.replace('_', ' '))}</dt><dd class="mono">${esc(ev[k])}</dd>`).join('')}</dl>`;
   }
@@ -29,7 +32,7 @@
       $('#fd-occ').innerHTML = occ.length ? occ.map((o) => `<tr>
         <td class="mono">${o.scan_available ? `<a href="/scan/${esc(o.scan_id)}">#${esc(o.scan_id)}</a>` : `#${esc(o.scan_id)} <span class="muted">(deleted)</span>`}</td>
         <td>${fmtDate(o.detected_at)}</td><td>${o.severity ? sevBadge(o.severity) : ''}</td><td>${statusChip(o.status_at_detection)}</td>
-        <td>${esc(o.issue || '')}${o.impact ? `<br><span class="muted">${esc(o.impact)}</span>` : ''}${evidenceHtml(o.evidence)}</td></tr>`).join('')
+        <td>${esc(o.issue || '')}${o.impact ? `<br><span class="muted">${esc(o.impact)}</span>` : ''}${occurrenceEvidence(o.evidence)}</td></tr>`).join('')
         : '<tr><td colspan="5"><div class="empty">No occurrences visible to you.</div></td></tr>';
       $('#fd-loading').hidden = true; $('#fd-content').hidden = false;
     } catch (e) { $('#fd-loading').innerHTML = `<div class="empty"><strong>Could not load this finding.</strong>${esc(e.message)}</div>`; }

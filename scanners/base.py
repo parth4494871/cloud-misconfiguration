@@ -51,6 +51,25 @@ class Finding:
     resource_id: str = ""
     # Structured guidance from scanners/remediation.py; None for unknown rules
     remediation_detail: dict = field(default=None)
+    # The AWS configuration values that triggered the rule, e.g.
+    # {"IpProtocol": "tcp", "Port": 22, "CidrIp": "0.0.0.0/0"}. Keys use the
+    # AWS API field name where one exists. {} when a scanner recorded none.
+    evidence: dict = field(default_factory=dict)
+
+
+def clean_evidence(value):
+    """Make evidence JSON-safe: datetimes to ISO strings, unknown types to str."""
+    if isinstance(value, dict):
+        return {str(k): clean_evidence(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [clean_evidence(v) for v in value]
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
 
 
 # Exception for unavailable services
@@ -82,7 +101,7 @@ class BaseScanner(ABC):
 
 
     def add_finding(self, rule_id, resource, issue=None,
-                    impact="", remediation=None):
+                    impact="", remediation=None, evidence=None):
         """Phase 2 helper: append a finding using catalogue defaults."""
         rule = get_rule(rule_id)
         self.findings.append({
@@ -93,6 +112,7 @@ class BaseScanner(ABC):
             "resource": resource,
             "impact": impact,
             "remediation": remediation or rule["remediation"],
+            "evidence": evidence or {},
         })
 
 
@@ -218,7 +238,9 @@ class BaseScanner(ABC):
                         item.get("resource_id") or resource
                     ),
 
-                    remediation_detail=remediation_for(rule_id)
+                    remediation_detail=remediation_for(rule_id),
+
+                    evidence=clean_evidence(item.get("evidence") or {})
                 )
 
                 output.append(asdict(finding))

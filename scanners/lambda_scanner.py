@@ -47,7 +47,8 @@ class LambdaScanner(BaseScanner):
                         impact=(
                             "The runtime no longer receives "
                             "security patches."
-                        )
+                        ),
+                        evidence={"Runtime": runtime}
                     )
 
 
@@ -67,7 +68,11 @@ class LambdaScanner(BaseScanner):
                                 "Anyone on the internet can invoke "
                                 "the function at "
                                 f"{url.get('FunctionUrl', 'its URL')}."
-                            )
+                            ),
+                            evidence={
+                                "AuthType": "NONE",
+                                "FunctionUrl": url.get("FunctionUrl"),
+                            }
                         )
 
                 except ClientError as error:
@@ -91,17 +96,24 @@ class LambdaScanner(BaseScanner):
                         client.get_policy(FunctionName=name)["Policy"]
                     )
 
-                    if any(
-                        is_public_statement(s)
-                        for s in policy.get("Statement", [])
-                    ):
+                    public = [
+                        s for s in policy.get("Statement", [])
+                        if is_public_statement(s)
+                    ]
+
+                    if public:
 
                         self.add_finding(
                             "LAMBDA-002", name,
                             impact=(
                                 "Any principal can invoke or "
                                 "manage the function."
-                            )
+                            ),
+                            evidence={"Statements": [
+                                {k: s.get(k) for k in (
+                                    "Sid", "Effect", "Principal", "Action")}
+                                for s in public
+                            ]}
                         )
 
                 except ClientError as error:

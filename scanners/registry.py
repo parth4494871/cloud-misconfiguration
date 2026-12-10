@@ -8,6 +8,7 @@ from scanners.ebs_scanner import EBSScanner
 from scanners.kms_scanner import KMSScanner
 from scanners.lambda_scanner import LambdaScanner
 from scanners.vpc_scanner import VPCScanner
+from scanners.ec2_scanner import EC2Scanner
 
 
 SCANNER_REGISTRY = [
@@ -30,5 +31,9 @@ SCANNER_REGISTRY = [
 
     LambdaScanner,
 
-    VPCScanner
+    VPCScanner,
+
+    # Phase 5
+
+    EC2Scanner
 ]

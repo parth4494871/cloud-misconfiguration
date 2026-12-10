@@ -39,7 +39,8 @@ class CloudTrailScanner(BaseScanner):
                 "remediation": (
                     "Configure a CloudTrail trail "
                     "with an appropriate log destination."
-                )
+                ),
+                "evidence": {"trailList": []}
             })
 
             return
@@ -80,7 +81,14 @@ class CloudTrailScanner(BaseScanner):
                         "remediation": (
                             "Start logging for this "
                             "CloudTrail trail."
-                        )
+                        ),
+                        "evidence": {
+                            "IsLogging": False,
+                            "LatestDeliveryTime":
+                                status.get("LatestDeliveryTime"),
+                            "StopLoggingTime":
+                                status.get("StopLoggingTime"),
+                        }
                     })
 
             except Exception as error:
@@ -110,7 +118,8 @@ class CloudTrailScanner(BaseScanner):
                     "remediation": (
                         "Enable CloudTrail log "
                         "file integrity validation."
-                    )
+                    ),
+                    "evidence": {"LogFileValidationEnabled": False}
                 })
 
 
@@ -134,7 +143,11 @@ class CloudTrailScanner(BaseScanner):
                     "remediation": (
                         "Enable multi-region logging "
                         "where appropriate."
-                    )
+                    ),
+                    "evidence": {
+                        "IsMultiRegionTrail": False,
+                        "HomeRegion": trail.get("HomeRegion"),
+                    }
                 })
 
 
@@ -147,7 +160,11 @@ class CloudTrailScanner(BaseScanner):
                     impact=(
                         "Log files rely only on default S3 "
                         "encryption, without key-level access control."
-                    )
+                    ),
+                    evidence={
+                        "KmsKeyId": None,
+                        "S3BucketName": trail.get("S3BucketName"),
+                    }
                 )
 
 
@@ -160,7 +177,8 @@ class CloudTrailScanner(BaseScanner):
                     impact=(
                         "No real-time metric filters or alarms "
                         "can be built on account activity."
-                    )
+                    ),
+                    evidence={"CloudWatchLogsLogGroupArn": None}
                 )
 
 

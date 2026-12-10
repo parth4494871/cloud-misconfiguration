@@ -28,7 +28,11 @@ class EBSScanner(BaseScanner):
                     impact=(
                         "New volumes are created unencrypted "
                         "unless each launch opts in."
-                    )
+                    ),
+                    evidence={
+                        "EbsEncryptionByDefault": False,
+                        "Region": self.region,
+                    }
                 )
 
         except Exception as error:
@@ -51,7 +55,17 @@ class EBSScanner(BaseScanner):
                             impact=(
                                 "Data at rest and its snapshots "
                                 "are not encrypted."
-                            )
+                            ),
+                            evidence={
+                                "VolumeId": volume.get("VolumeId"),
+                                "Encrypted": False,
+                                "Size": volume.get("Size"),
+                                "State": volume.get("State"),
+                                "AttachedInstances": [
+                                    a.get("InstanceId")
+                                    for a in volume.get("Attachments", [])
+                                ],
+                            }
                         )
 
         except Exception as error:
@@ -97,7 +111,12 @@ class EBSScanner(BaseScanner):
                 impact=(
                     "Volumes restored from this snapshot "
                     "start unencrypted."
-                )
+                ),
+                evidence={
+                    "SnapshotId": snapshot_id,
+                    "Encrypted": False,
+                    "VolumeId": snapshot.get("VolumeId"),
+                }
             )
 
         try:
@@ -114,7 +133,12 @@ class EBSScanner(BaseScanner):
                     impact=(
                         "Any AWS account can copy this snapshot "
                         "and read the disk contents."
-                    )
+                    ),
+                    evidence={
+                        "SnapshotId": snapshot_id,
+                        "Attribute": "createVolumePermission",
+                        "CreateVolumePermissions": permissions,
+                    }
                 )
 
         except Exception as error:

@@ -71,6 +71,21 @@ def _cis(f):
     return str(v)
 
 
+def _evidence_text(f):
+    """One line per evidence field, e.g. 'IpProtocol: tcp'. '' when none recorded."""
+    ev = f.get('evidence')
+    if not isinstance(ev, dict) or not ev:
+        return ''
+    lines = []
+    for key, value in ev.items():
+        if value is None or value == '':
+            value = 'not set'
+        elif isinstance(value, (list, dict)):
+            value = json.dumps(value, default=str)
+        lines.append(f'{key}: {value}')
+    return '\n'.join(lines)[:1500]
+
+
 def _status(scan_data):
     st = scan_data.get('scanner_status')
     if isinstance(st, str):
@@ -260,6 +275,9 @@ def generate_pdf_report(scan_data):
             body = [Paragraph('<b>Why it matters.</b> ' + _t((f.get('impact') or 'Not recorded.')[:1200]), S['body'])]
             if _cis(f):
                 body.append(Paragraph('<b>CIS reference.</b> ' + _t(_cis(f)), S['body']))
+            if _evidence_text(f):
+                body += [Spacer(1, 2), Paragraph('<b>Evidence</b>', S['small']),
+                         Paragraph(_t(_evidence_text(f)), S['mono'])]
             fix = Table([[Paragraph(_t((f.get('remediation') or 'Not recorded.')[:2500]), S['fix'])]], colWidths=[width - 14])
             fix.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), INK), ('LEFTPADDING', (0, 0), (-1, -1), 7), ('RIGHTPADDING', (0, 0), (-1, -1), 7), ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 6)]))
             card = Table([[head + body + [Spacer(1, 3), Paragraph('<b>How to fix it</b>', S['small']), fix]]], colWidths=[width])

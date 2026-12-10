@@ -54,7 +54,12 @@ class IAMScanner(BaseScanner):
                         "remediation": (
                             "Enable multi-factor authentication "
                             "for this IAM user."
-                        )
+                        ),
+                        "evidence": {
+                            "UserName": username,
+                            "MFADevices": 0,
+                            "PasswordLastUsed": user.get("PasswordLastUsed"),
+                        }
                     })
 
             except Exception as error:
@@ -112,7 +117,14 @@ class IAMScanner(BaseScanner):
                                 "remediation": (
                                     "Rotate the access key "
                                     "and retire the old key."
-                                )
+                                ),
+                                "evidence": {
+                                    "AccessKeyId": key["AccessKeyId"],
+                                    "Status": key.get("Status"),
+                                    "CreateDate": created,
+                                    "age_days": age_days,
+                                    "max_age_days": 90,
+                                }
                             })
 
             except Exception as error:
@@ -156,7 +168,13 @@ class IAMScanner(BaseScanner):
                                 "Replace administrator access "
                                 "with least-privilege permissions "
                                 "where appropriate."
-                            )
+                            ),
+                            "evidence": {
+                                "UserName": username,
+                                "PolicyName": policy["PolicyName"],
+                                "PolicyArn": policy.get("PolicyArn"),
+                                "attachment": "attached directly to user",
+                            }
                         })
 
             except Exception as error:
@@ -194,7 +212,11 @@ class IAMScanner(BaseScanner):
                     impact=(
                         "Users can set short, guessable "
                         "or reused passwords."
-                    )
+                    ),
+                    evidence={
+                        "PasswordPolicy": None,
+                        "GetAccountPasswordPolicy": "NoSuchEntity",
+                    }
                 )
 
             else:
@@ -240,7 +262,19 @@ class IAMScanner(BaseScanner):
             self.add_finding(
                 "IAM-005", "Account password policy",
                 issue="Password policy is weak: " + "; ".join(problems),
-                impact="Passwords are easier to guess or brute force."
+                impact="Passwords are easier to guess or brute force.",
+                evidence={
+                    "MinimumPasswordLength": length,
+                    "required_MinimumPasswordLength": MIN_PASSWORD_LENGTH,
+                    "PasswordReusePrevention": reuse,
+                    "required_PasswordReusePrevention": PASSWORD_REUSE_PREVENTION,
+                    **{key: bool(policy.get(key, False)) for key in (
+                        "RequireUppercaseCharacters",
+                        "RequireLowercaseCharacters",
+                        "RequireNumbers",
+                        "RequireSymbols",
+                    )},
+                }
             )
 
 
@@ -264,7 +298,11 @@ class IAMScanner(BaseScanner):
                 impact=(
                     "A leaked root key gives unrestricted, "
                     "unrevocable control of the account."
-                )
+                ),
+                evidence={
+                    "AccountAccessKeysPresent":
+                        summary.get("AccountAccessKeysPresent")
+                }
             )
 
         if not summary.get("AccountMFAEnabled", 0):
@@ -274,7 +312,10 @@ class IAMScanner(BaseScanner):
                 impact=(
                     "The most privileged identity is protected "
                     "by a password only."
-                )
+                ),
+                evidence={
+                    "AccountMFAEnabled": summary.get("AccountMFAEnabled", 0)
+                }
             )
 
 
@@ -294,6 +335,7 @@ class IAMScanner(BaseScanner):
             return (now - moment).days
 
         stale = []
+        stale_evidence = []
 
         # Console password
 
@@ -304,6 +346,12 @@ class IAMScanner(BaseScanner):
             stale.append(
                 f"password unused {days_since(password_used)} days"
             )
+
+            stale_evidence.append({
+                "credential": "console password",
+                "PasswordLastUsed": password_used,
+                "days_unused": days_since(password_used),
+            })
 
         # Active access keys
 
@@ -331,6 +379,13 @@ class IAMScanner(BaseScanner):
                     f"{days_since(reference)} days"
                 )
 
+                stale_evidence.append({
+                    "credential": f"access key {key['AccessKeyId']}",
+                    "LastUsedDate": last,
+                    "CreateDate": key.get("CreateDate"),
+                    "days_unused": days_since(reference),
+                })
+
         if stale:
 
             self.add_finding(
@@ -339,7 +394,11 @@ class IAMScanner(BaseScanner):
                 impact=(
                     "Forgotten credentials can be abused "
                     "without anyone noticing."
-                )
+                ),
+                evidence={
+                    "unused_threshold_days": UNUSED_DAYS,
+                    "credentials": stale_evidence,
+                }
             )
 
 
@@ -383,7 +442,9 @@ class IAMScanner(BaseScanner):
                             **{name_key: name, "PolicyName": policy_name}
                         )["PolicyDocument"]
 
-                        if has_full_wildcard(document):
+                        statement = full_wildcard_statement(document)
+
+                        if statement is not None:
 
                             self.add_finding(
                                 "IAM-009",
@@ -391,7 +452,15 @@ class IAMScanner(BaseScanner):
                                 impact=(
                                     "The identity can perform every "
                                     "action on every resource."
-                                )
+                                ),
+                                evidence={
+                                    "entity": f"{kind}/{name}",
+                                    "PolicyName": policy_name,
+                                    "Sid": statement.get("Sid"),
+                                    "Effect": statement.get("Effect"),
+                                    "Action": statement.get("Action"),
+                                    "Resource": statement.get("Resource"),
+                                }
                             )
 
                 except Exception as error:
@@ -414,8 +483,8 @@ def _as_list(value):
     return value if isinstance(value, list) else [value]
 
 
-def has_full_wildcard(document):
-    """True if any Allow statement grants Action '*' on Resource '*'."""
+def full_wildcard_statement(document):
+    """The first Allow statement granting Action '*' on Resource '*', or None."""
 
     if isinstance(document, str):
 
@@ -435,9 +504,15 @@ def has_full_wildcard(document):
             and "*" in resources
         ):
 
-            return True
+            return statement
 
-    return False
+    return None
+
+
+def has_full_wildcard(document):
+    """True if any Allow statement grants Action '*' on Resource '*'."""
+
+    return full_wildcard_statement(document) is not None
 
 
 # Compatibility with existing app.py
