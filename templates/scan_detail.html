@@ -1,216 +1,51 @@
-
 {% extends "base.html" %}
-
-{% block title %}
-Scan Details
-{% endblock %}
-
+{% block title %}Scan #{{ request.view_args.scan_id }} | Cloud Scanner{% endblock %}
+{% block body_attrs %}data-scan-id="{{ request.view_args.scan_id }}"{% endblock %}
 {% block content %}
+{% set sid = request.view_args.scan_id %}
+<div id="loading" class="sheet"><p class="empty muted">Loading scan…</p></div>
 
-<div class="max-w-7xl mx-auto space-y-6">
-
-    <!-- Header -->
-
-    <div class="bg-white rounded-xl shadow p-6">
-
-        <h1 class="text-3xl font-bold text-gray-800">
-            Security Scan #{{ scan.id }}
-        </h1>
-
-        <p class="text-gray-500 mt-2">
-            Scan Date: {{ scan.created_at }}
-        </p>
-
-        <p class="text-gray-500">
-            Region: {{ scan.region or 'Not recorded' }}
-        </p>
-
+<div id="content" hidden>
+  <div class="page-head">
+    <div class="score-block">
+      <span id="stamp" class="stamp" role="img" aria-label="Grade"><b>-</b><small>GRADE</small></span>
+      <div>
+        <div id="score" class="score-num"></div>
+        <p id="meta" class="muted" style="margin-top:.4rem"></p>
+      </div>
     </div>
-
-
-    <!-- Summary Cards -->
-
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-
-        <div class="bg-white rounded-xl shadow p-6 text-center">
-
-            <p class="text-gray-500">Security Score</p>
-
-            <h2 class="text-5xl font-bold text-blue-600 mt-3">
-                {{ scan.score }}/100
-            </h2>
-
-        </div>
-
-        <div class="bg-white rounded-xl shadow p-6 text-center">
-
-            <p class="text-gray-500">Security Grade</p>
-
-            <h2 class="text-5xl font-bold text-gray-800 mt-3">
-                {{ scan.grade }}
-            </h2>
-
-        </div>
-
-        <div class="bg-white rounded-xl shadow p-6 text-center">
-
-            <p class="text-gray-500">Total Findings</p>
-
-            <h2 class="text-5xl font-bold text-orange-600 mt-3">
-                {{ findings|length }}
-            </h2>
-
-        </div>
-
+    <div style="display:flex;gap:.6rem;flex-wrap:wrap">
+      <a class="btn btn-primary" href="{{ url_for('download_report', scan_id=sid) }}">Download PDF</a>
+      <a class="btn" href="{{ url_for('ui.export_csv', scan_id=sid) }}">CSV</a>
+      <a class="btn" href="{{ url_for('ui.export_json', scan_id=sid) }}">JSON</a>
+      <a class="btn" href="{{ url_for('ui.compare_page') }}?b={{ sid }}">Compare</a>
     </div>
+  </div>
 
+  <div id="partial" class="partial-note" hidden><strong>Partial scan.</strong> Some scanners were skipped or failed (see Scanner coverage below), so the score only reflects what was actually checked.</div>
 
-    <!-- Scanner Status -->
+  <div class="grid-3">
+    <section class="sheet"><header><h2>By severity</h2></header>
+      <div class="sheet-body" style="display:flex;gap:1.25rem;align-items:center;flex-wrap:wrap"><div id="donut"></div><div id="sev-legend" style="flex:1;min-width:8rem"></div></div></section>
+    <section class="sheet"><header><h2>By service</h2></header><div class="sheet-body" id="svc-bars"></div></section>
+    <section class="sheet"><header><h2>Fix these first</h2></header><div class="sheet-body"><ol id="top" style="padding-left:1.2rem;margin:0"></ol></div></section>
+  </div>
 
-    <div class="bg-white rounded-xl shadow p-6">
-
-        <h2 class="text-xl font-bold mb-4">
-            Scanner Status
-        </h2>
-
-        {% for service, result in scanner_status.items() %}
-
-            <div class="border-b py-3">
-
-                <span class="font-semibold">
-                    {{ service }}
-                </span>
-
-                <span class="ml-3">
-                    {{ result.status|upper }}
-                </span>
-
-            </div>
-
-        {% else %}
-
-            <p class="text-gray-500">
-                Scanner execution status was not recorded
-                for this scan.
-            </p>
-
-        {% endfor %}
-
-        {% if scanner_status and
-            scanner_status.values()
-            |selectattr('status', 'ne', 'ok')
-            |list|length %}
-
-            <p class="text-orange-600 font-bold mt-4">
-                Partial Scan: Some security checks
-                could not be completed.
-            </p>
-
-        {% endif %}
-
+  <section class="sheet" style="margin-top:1.5rem" aria-labelledby="f-h">
+    <header><h2 id="f-h">Findings</h2><span class="muted" id="f-count"></span></header>
+    <div class="toolbar">
+      <label class="field grow"><span>Search</span><input id="f-text" type="search" placeholder="Issue, resource, rule ID…"></label>
+      <label class="field"><span>Severity</span><select id="f-sev"><option value="">All severities</option>{% for s in ['CRITICAL','HIGH','MEDIUM','LOW'] %}<option value="{{ s }}">{{ s.title() }}</option>{% endfor %}</select></label>
+      <label class="field"><span>Service</span><select id="f-svc"></select></label>
+      <button id="expand-all" class="btn btn-sm" type="button">Expand all</button>
     </div>
+    <div class="table-scroll"><table class="t">
+      <thead><tr><th><button data-sort="severity">Severity</button></th><th><button data-sort="issue">Issue</button></th><th><button data-sort="service">Service</button></th><th><button data-sort="resource">Resource</button></th></tr></thead>
+      <tbody id="f-body"></tbody></table></div>
+  </section>
 
-
-    <!-- Findings -->
-
-    <div class="bg-white rounded-xl shadow p-6">
-
-        <h2 class="text-2xl font-bold mb-6">
-            Security Findings
-        </h2>
-
-        {% for finding in findings %}
-
-            <div class="border rounded-lg p-5 mb-4">
-
-                <div class="flex items-center gap-3">
-
-                    <span class="px-3 py-1 rounded
-                        font-semibold
-                        {% if finding.severity == 'CRITICAL' %}
-                            bg-red-100 text-red-700
-                        {% elif finding.severity == 'HIGH' %}
-                            bg-orange-100 text-orange-700
-                        {% elif finding.severity == 'MEDIUM' %}
-                            bg-yellow-100 text-yellow-700
-                        {% else %}
-                            bg-blue-100 text-blue-700
-                        {% endif %}">
-
-                        {{ finding.severity }}
-
-                    </span>
-
-                    <h3 class="text-lg font-bold">
-                        {{ finding.issue }}
-                    </h3>
-
-                </div>
-
-                <div class="mt-4 space-y-2">
-
-                    <p>
-                        <strong>Service:</strong>
-                        {{ finding.service }}
-                    </p>
-
-                    <p>
-                        <strong>Resource:</strong>
-                        {{ finding.resource }}
-                    </p>
-
-                    <p>
-                        <strong>Impact:</strong>
-                        {{ finding.impact }}
-                    </p>
-
-                    <p>
-                        <strong>Remediation:</strong>
-                        {{ finding.remediation }}
-                    </p>
-
-                </div>
-
-            </div>
-
-        {% else %}
-
-            <p class="text-gray-500">
-                No security findings recorded.
-            </p>
-
-        {% endfor %}
-
-    </div>
-
-
-    <!-- Navigation Buttons -->
-
-    <div class="flex flex-wrap gap-4">
-
-        <a href="{{ url_for('dashboard') }}"
-           class="bg-blue-600 text-white px-5 py-3 rounded-lg">
-
-            Back to Dashboard
-
-        </a>
-
-        <a href="{{ url_for('scan_history') }}"
-           class="bg-gray-600 text-white px-5 py-3 rounded-lg">
-
-            View History
-
-        </a>
-
-        <a href="{{ url_for('download_report', scan_id=scan.id) }}"
-           class="bg-green-600 text-white px-5 py-3 rounded-lg">
-
-            Download PDF Report
-
-        </a>
-
-    </div>
-
+  <section class="sheet" style="margin-top:1.5rem"><header><h2>Scanner coverage</h2></header>
+    <div class="sheet-body"><ul class="roster" id="coverage"></ul></div></section>
 </div>
-
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/scan_detail.js') }}"></script>{% endblock %}

@@ -11,11 +11,13 @@ from aws_connection import (set_aws_config, validate_connection,
 from scanners.registry import SCANNER_REGISTRY
 from risk_engine import calculate_risk, get_service_breakdown, get_top_risks
 from report_generator import generate_pdf_report
+from ui_api import ui_bp
 
 app = Flask(__name__)
 app.config.update(SECRET_KEY=SECRET_KEY, DATABASE=DATABASE, UPLOAD_FOLDER=UPLOAD_FOLDER)
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 app.register_blueprint(auth_bp, url_prefix='/auth')
+app.register_blueprint(ui_bp)
 init_db()
 
 

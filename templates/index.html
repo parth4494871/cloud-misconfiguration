@@ -1,89 +1,40 @@
 {% extends "base.html" %}
-{% block title %}Dashboard — Cloud Security Scanner{% endblock %}
+{% block title %}Dashboard | Cloud Scanner{% endblock %}
 {% block content %}
-<div class="max-w-6xl mx-auto space-y-6">
-  <section class="bg-white rounded-xl shadow p-6 flex flex-wrap justify-between items-center gap-4">
-    <div><h1 class="text-2xl font-bold">Cloud Security Scanner</h1>
-      <p class="text-gray-500">Configured Mode: <strong class="uppercase text-blue-600">{{ aws_config.mode }}</strong>
-        ({{ aws_config.endpoint_url if aws_config.mode == 'localstack' else aws_config.region }})</p></div>
-    <div class="flex gap-3 flex-wrap">
-      <a href="{{ url_for('connect_aws') }}" class="bg-gray-100 px-4 py-2 rounded-lg">Configure AWS</a>
-      <button id="scan-btn" class="bg-blue-600 text-white font-bold px-5 py-2 rounded-lg disabled:opacity-50">Run Security Scan</button>
+{% set cfg = aws_config or {} %}
+<input type="hidden" id="connect-url" value="{{ url_for('connect_aws') }}">
+<div class="page-head">
+  <div>
+    <h1>Check your cloud setup</h1>
+    <p>
+      Connected to <strong>{{ 'AWS' if cfg.mode == 'aws' else 'LocalStack' }}</strong>
+      {% if cfg.mode != 'aws' and cfg.endpoint_url %}at <span class="mono">{{ cfg.endpoint_url }}</span>{% elif cfg.region %}in <span class="mono">{{ cfg.region }}</span>{% endif %}.
+      The scan only reads settings; it never changes anything.
+    </p>
+  </div>
+  <div style="display:flex;gap:.75rem;flex-wrap:wrap">
+    <a class="btn" href="{{ url_for('connect_aws') }}">Configure AWS</a>
+    <button id="scan-btn" class="btn btn-primary" type="button">Run scan</button>
+  </div>
+</div>
+
+<div class="grid-2">
+  <section class="sheet" aria-labelledby="res-h">
+    <header><h2 id="res-h">Latest result</h2></header>
+    <div class="sheet-body">
+      <p id="last-line" class="muted">No scan has been run yet.</p>
+      <div id="result" hidden style="margin-top:1.25rem"></div>
     </div>
   </section>
-  <section id="status-panel" class="hidden bg-white rounded-xl shadow p-6" aria-live="polite">
-    <h2 class="text-lg font-bold">Scanner execution status</h2>
-    <p id="coverage" class="my-3 font-semibold"></p>
-    <p id="scan-meta" class="text-sm text-gray-500"></p>
-    <div id="scanner-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mt-4"></div>
-  </section>
-  <section id="results" class="hidden space-y-6">
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-      <div class="bg-white rounded-xl shadow p-6 text-center"><h2 class="text-gray-500">Risk Score &amp; Grade</h2><p id="score" class="text-5xl font-bold mt-6"></p><p id="grade" class="text-xl font-bold mt-3"></p></div>
-      <div class="bg-white rounded-xl shadow p-6 text-center"><h2 class="text-gray-500">Findings Distribution</h2><div class="w-48 h-48 mx-auto"><canvas id="severityChart"></canvas></div></div>
-      <div class="bg-white rounded-xl shadow p-6 text-center space-y-4"><h2 class="text-gray-500">Export Results</h2><a id="pdf-link" class="block bg-emerald-600 text-white rounded-lg px-3 py-2">Download PDF Report</a><a id="detail-link" class="block bg-blue-600 text-white rounded-lg px-3 py-2">View Details</a></div>
-    </div>
-    <div class="bg-white rounded-xl shadow p-6 overflow-x-auto"><h2 class="font-bold text-lg mb-4">Detailed Findings (<span id="count">0</span>)</h2>
-      <table class="w-full text-left text-sm"><thead class="bg-gray-50"><tr>{% for name in ['Severity','Service','Issue','Resource','Remediation'] %}<th class="p-3">{{ name }}</th>{% endfor %}</tr></thead><tbody id="findings"></tbody></table>
-    </div>
-  </section>
-  <section class="bg-white rounded-xl shadow p-6 overflow-x-auto">
-    <div class="flex justify-between mb-4"><h2 class="font-bold text-lg">Recent Scan History</h2><a class="text-blue-600" href="{{ url_for('scan_history') }}">View all history</a></div>
-    <table class="w-full text-left text-sm"><thead class="bg-gray-50"><tr>{% for name in ['Scan ID','Score','Grade','Coverage','Date','Actions'] %}<th class="p-3">{{ name }}</th>{% endfor %}</tr></thead>
-      <tbody>{% for scan in history %}<tr class="border-b"><td class="p-3">#{{ scan.id }}</td><td class="p-3">{{ scan.score }}/100</td><td class="p-3">{{ scan.grade }}</td><td class="p-3">{{ scan.coverage }}</td><td class="p-3">{{ scan.created_at }}</td><td class="p-3"><a class="text-blue-600" href="{{ url_for('view_scan', scan_id=scan.id) }}">View Details</a> · <a class="text-emerald-700" href="{{ url_for('download_report', scan_id=scan.id) }}">PDF</a></td></tr>{% else %}<tr><td colspan="6" class="p-4 text-gray-500">No scans yet.</td></tr>{% endfor %}</tbody></table>
+  <section class="sheet" aria-labelledby="ros-h">
+    <header><h2 id="ros-h">Scanners</h2></header>
+    <div class="sheet-body"><ul class="roster" id="roster" aria-live="polite"></ul></div>
   </section>
 </div>
-<script>
-const el = id => document.getElementById(id);
-let chart = null;
-function showStatus(data) {
-  el('status-panel').classList.remove('hidden');
-  const warning = data.error || (data.partial_scan ? 'Partial scan: some checks were unavailable. Score is based on observed findings only.' : 'All registered scanners completed.');
-  el('coverage').textContent = warning;
-  el('coverage').className = 'my-3 font-semibold ' + (data.error || data.partial_scan ? 'text-amber-700' : 'text-emerald-700');
-  el('scan-meta').textContent = data.region ? 'Region: ' + data.region + ' | Duration: ' + data.scan_duration_ms + ' ms' : '';
-  el('scanner-list').replaceChildren();
-  for (const [name, result] of Object.entries(data.scanner_status || {})) {
-    const card = document.createElement('div'); card.className = 'border rounded-lg p-3';
-    const title = document.createElement('p'); title.className = 'font-bold'; title.textContent = name;
-    const status = document.createElement('p'); status.className = 'font-semibold ' + (result.status === 'ok' ? 'text-emerald-700' : result.status === 'skipped' ? 'text-amber-700' : 'text-red-700'); status.textContent = result.status.toUpperCase();
-    const details = document.createElement('p'); details.className = 'text-xs text-gray-500 mt-2'; details.textContent = result.message + ' Findings: ' + result.findings_count + (result.errors.length ? ' Errors: ' + result.errors.join(', ') : '');
-    card.append(title, status, details); el('scanner-list').append(card);
-  }
-}
-function showResults(data) {
-  el('results').classList.remove('hidden');
-  el('score').textContent = data.score + '/100';
-  el('grade').textContent = 'Grade: ' + data.grade;
-  el('pdf-link').href = '/report/' + data.scan_id;
-  el('detail-link').href = '/scan/' + data.scan_id;
-  el('count').textContent = data.findings.length;
-  const counts = {CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0};
-  el('findings').replaceChildren();
-  for (const f of data.findings) {
-    if (Object.hasOwn(counts, f.severity)) counts[f.severity]++;
-    const row = document.createElement('tr'); row.className = 'border-b';
-    for (const value of [f.severity, f.service, f.issue, f.resource, f.remediation]) {
-      const cell = document.createElement('td'); cell.className = 'p-3'; cell.textContent = value ?? 'N/A'; row.append(cell);
-    }
-    el('findings').append(row);
-  }
-  if (typeof Chart !== 'undefined') {
-    if (chart) chart.destroy();
-    chart = new Chart(el('severityChart'), {type:'doughnut', data:{labels:['Critical','High','Medium','Low'], datasets:[{data:Object.values(counts), backgroundColor:['#DC2626','#F59E0B','#3B82F6','#10B981']}]}, options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'bottom'}}}});
-  }
-}
-el('scan-btn').addEventListener('click', async () => {
-  const button = el('scan-btn'); button.disabled = true; button.textContent = 'Scanning...';
-  el('results').classList.add('hidden'); el('status-panel').classList.add('hidden');
-  try {
-    const response = await fetch('/api/scan', {method:'POST'});
-    if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Unexpected response. Please check your login and Flask terminal.');
-    const data = await response.json(); showStatus(data);
-    if (response.ok) showResults(data);
-    else if (!data.error) throw new Error('Scan failed.');
-  } catch (error) { el('results').classList.add('hidden'); showStatus({error:error.message}); }
-  finally { button.disabled = false; button.textContent = 'Run Security Scan'; }
-});
-</script>
+
+<section class="sheet" style="margin-top:1.5rem" aria-labelledby="rec-h">
+  <header><h2 id="rec-h">Recent scans</h2><a href="{{ url_for('scan_history') }}">All history</a></header>
+  <div id="recent-body"><p class="empty muted">Loading…</p></div>
+</section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>{% endblock %}

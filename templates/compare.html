@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Compare scans | Cloud Scanner{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Compare two scans</h1><p>Pick an earlier baseline and a later scan to see which findings appeared, which were fixed and which are still open.</p></div>
+  <a class="btn" href="{{ url_for('scan_history') }}">Back to history</a></div>
+<section class="sheet"><div class="toolbar">
+  <label class="field grow"><span>Baseline (earlier)</span><select id="cmp-a"></select></label>
+  <button id="swap" class="btn btn-sm" type="button">Swap</button>
+  <label class="field grow"><span>Compared with (later)</span><select id="cmp-b"></select></label>
+</div></section>
+<div id="cmp-out" style="margin-top:1.5rem"></div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/compare.js') }}"></script>{% endblock %}

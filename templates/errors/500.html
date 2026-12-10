@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Something broke | Cloud Scanner{% endblock %}
+{% block content %}
+<div class="err-page">
+  <div class="err-code"><span class="mark">500</span></div>
+  <h1 style="font-size:2rem;margin-top:1rem">The scanner hit a snag</h1>
+  <p>That was our fault, not yours. Try again in a moment. If it keeps happening, tell whoever runs this server which page you were on.</p>
+  <a class="btn btn-primary" href="{{ url_for('dashboard') }}">Back to the dashboard</a>
+</div>
+{% endblock %}
