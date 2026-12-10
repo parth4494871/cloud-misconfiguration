@@ -124,6 +124,15 @@ def run_scan():
     partial = not scanner_status or any(s['status'] != 'ok' for s in scanner_status.values())
     data = {'scanner_status': scanner_status, 'partial_scan': partial,
             'region': config['region'], 'scan_duration_ms': elapsed}
+    failed = {n: s['errors'] for n, s in scanner_status.items() if s['status'] == 'error'}
+    data['failed_scanners'] = failed
+    denied = sorted({c for codes in failed.values() for c in codes
+                     if 'AccessDenied' in c or 'Unauthorized' in c})
+    if denied:
+        data['permission_hint'] = (
+            'AWS refused some read calls (' + ', '.join(denied) + '). The credentials used '
+            'for scanning need read-only access, e.g. the AWS managed policies '
+            'SecurityAudit and ViewOnlyAccess.')
     if not any_ok and not findings:
         data['error'] = 'No scanner completed successfully. No score was generated.'
         return jsonify(data), 503

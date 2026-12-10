@@ -16,7 +16,7 @@
     const findings = d.findings || [], counts = sevCounts(findings);
     result.hidden = false; lastLine.hidden = true;
     result.innerHTML = `
-      ${d.partial_scan ? '<div class="partial-note"><strong>Partial scan.</strong> At least one scanner was skipped or failed, so this score only reflects what was checked.</div>' : ''}
+      ${d.partial_scan ? `<div class="partial-note"${Object.keys(d.failed_scanners || {}).length ? ' style="border-color:var(--crit);background:var(--crit-bg)"' : ''}><strong>Partial scan.</strong> At least one scanner was skipped or failed, so this score only reflects what was checked, not your whole account.${Object.entries(d.failed_scanners || {}).map(([n, c]) => `<br>${esc(n)}: ${esc((c || []).join(', ') || 'failed')}`).join('')}${d.permission_hint ? `<br><strong>${esc(d.permission_hint)}</strong>` : ''}</div>` : ''}
       <div class="score-block">
         <span class="stamp land grade-${esc(d.grade)}" role="img" aria-label="Grade ${esc(d.grade)}"><b>${esc(d.grade)}</b><small>GRADE</small></span>
         <div><div class="score-num">${esc(d.score)}<small>/100</small></div>
@@ -29,7 +29,7 @@
         <a class="btn" href="/report/${esc(d.scan_id)}">Download PDF</a></p>`;
     drawRibbon($('#r-ribbon'), counts);
     const top = topRisks(findings, 5);
-    $('#r-top').innerHTML = top.length ? `<ol style="padding-left:1.2rem;margin:.6rem 0 0">${top.map((f) => `<li style="margin-bottom:.6rem">${sevBadge(f.severity)} <strong>${esc(f.issue)}</strong><br><span class="resource mono muted">${esc(f.service)} / ${esc(f.resource)}</span></li>`).join('')}</ol>` : '<p class="muted" style="margin-top:.5rem">Nothing to fix. Every enabled check passed.</p>';
+    $('#r-top').innerHTML = top.length ? `<ol style="padding-left:1.2rem;margin:.6rem 0 0">${top.map((f) => `<li style="margin-bottom:.6rem">${sevBadge(f.severity)} <strong>${esc(f.issue)}</strong><br><span class="resource mono muted">${esc(f.service)} / ${esc(f.resource)}</span></li>`).join('')}</ol>` : (d.partial_scan ? '<p class="muted" style="margin-top:.5rem">No findings in the checks that ran. Some checks did not run, see the note above.</p>' : '<p class="muted" style="margin-top:.5rem">Nothing to fix. Every enabled check passed.</p>');
     result.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
